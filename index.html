@@ -388,7 +388,94 @@ unit=t=>clamp(t,0,1),seg=(t,a,b)=>unit((t-a)/(b-a)),ease=t=>t*t*(3-2*t),out=t=>1
 mix=(t,a,b)=>ease(seg(t,a,b)),sine=t=>Math.sin(Math.PI*t),rnd=n=>{let f=Math.sin(n*483.117+71.1)*5506.22;return f-Math.floor(f)};
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let W=360,H=500,D=1,scale=1,ground=350,worldW=2200,cam=0,mode='title',time=0,last=0,shake=0,stop=0,cut=null,fx=[],enemies=[],wave=0,score=0,combo=0,comboT=0,spawnWait=0;
-let projs=[],hazards=[],clones=[],lf2Sparks=[],afterimages=[],skillFlash=null;
+let projs=[],hazards=[],clones=[],lf2Sparks=[],afterimages=[],skillFlash=null,impactFrameT=0;
+let stylePts=0,styleDecayT=0,stylePopT=0,styleRecent=[];
+const STYLE_TIERS=[
+ {r:'D',sub:'斬',min:12,col:'#94a3b8',mul:1.05},
+ {r:'C',sub:'連擊',min:32,col:'#38bdf8',mul:1.15},
+ {r:'B',sub:'狂瀾',min:60,col:'#4ade80',mul:1.25},
+ {r:'A',sub:'無雙',min:95,col:'#facc15',mul:1.4},
+ {r:'S',sub:'劍豪',min:140,col:'#fb923c',mul:1.6},
+ {r:'SS',sub:'劍聖',min:195,col:'#f43f5e',mul:1.85},
+ {r:'SSS',sub:'神域',min:260,col:'#e879f9',mul:2.2}
+];
+function getStyleTier(){let t=null;for(const x of STYLE_TIERS)if(stylePts>=x.min)t=x;return t;}
+function addStyle(tag,pts){
+ const prev=getStyleTier()?.r||'';
+ const rep=styleRecent.filter(x=>x===tag).length;
+ const mult=rep===0?1.55:rep===1?.85:.38;
+ stylePts=Math.min(320,stylePts+pts*mult);styleDecayT=3.2;
+ styleRecent.push(tag);if(styleRecent.length>4)styleRecent.shift();
+ const cur=getStyleTier();
+ if(cur&&cur.r!==prev){stylePopT=.35;sound('guard');}
+ if(cur)score+=Math.round(pts*(cur.mul-1));
+}
+let endlessMode=false,endlessWave=0,roguePerks={},rogueSkillCnt=0;
+const ROGUE_CARDS=[
+ {id:'waveSlash',name:'劍氣外放',desc:'普攻揮斬同步射出穿透劍氣波！',col:'#38bdf8'},
+ {id:'jumpBolt',name:'落雷輕功',desc:'二段跳與落地時自動召喚落雷劈向附近敵人！',col:'#60a5fa'},
+ {id:'dashBomb',name:'爆破瞬步',desc:'瞬步時在原位留下高爆火藥衝擊波！',col:'#fb923c'},
+ {id:'vamp',name:'嗜血狂刃',desc:'每次命中回復 12% 傷害血量（可疊加）！',col:'#f43f5e'},
+ {id:'staSurge',name:'無限精力',desc:'精力回復加速 80%，所有招式耗精力減半！',col:'#34d399'},
+ {id:'kiFlow',name:'氣力湧動',desc:'氣力獲取 +60%，全傷害額外 +20%！',col:'#facc15'},
+ {id:'autoClone',name:'影分身助陣',desc:'每放 3 次招式自動召喚 1 具獨立戰鬥影分身！',col:'#a855f7'},
+ {id:'critBreak',name:'破甲會心',desc:'30% 機率爆擊（1.7倍傷害），頭目破防速度翻倍！',col:'#fde047'}
+];
+function spawnEndlessWave(wn){
+ enemies=[];lf2Go=false;lf2Zone=3;
+ const cnt=Math.min(9,3+wn);
+ const types=['ronin','ninja','demon','slayer','putty','hyoui'];
+ const wBase=waves[(wn-1)%waves.length];
+ for(let i=0;i<cnt;i++){
+  const side=i%2?1:-1,ex=clamp(P.x+side*(210+i*58),60,worldW-60);
+  const e=foe(i,ex,false);
+  e.type=types[(wn+i)%types.length];
+  e.y=clamp((i%3-1)*30,-48,44);
+  e.hp=Math.round((56+wn*16)*(1+(wn>5?.18:0)));e.max=e.hp;
+  enemies.push(e);
+ }
+ if(wn%3===0){
+  const bWave=waves[Math.floor(wn/3-1)%waves.length];
+  const bx=clamp(P.x+320,120,worldW-120);
+  const b=foe(99,bx,true);
+  b.bossData=bWave.boss;b.bossId=bWave.boss.id;b.y=0;
+  b.hp=Math.round(bWave.boss.hp*(1+wn*.12));b.max=b.hp;b.awakened=wn>=6;
+  enemies.push(b);
+  addPop('無盡頭目：'+bWave.boss.short+' 降臨！',bx,112,'#facc15',true);
+ }
+ $('#chapter').textContent='無盡肉鴿・第 '+wn+' 波（強化 '+Object.values(roguePerks).reduce((a,b)=>a+b,0)+'層）';
+ addPop('第 '+wn+' 波開始！',P.x,104,'#38bdf8',true);
+ pickups.push({x:clamp(P.x+85,60,worldW-60),y:0,kind:wn%2?'hp':'sake',t:18});
+ sound('ult',1.15);
+}
+function openRogueDraft(){
+ release();mode='pause';
+ const pool=[...ROGUE_CARDS].sort(()=>Math.random()-.5).slice(0,3);
+ const pane=$('.sheet');
+ const cardsHtml=pool.map(c=>{
+  const lv=roguePerks[c.id]||0;
+  return '<button class="entry" data-rogue="'+c.id+'" style="text-align:left;border:2px solid '+c.col+';background:rgba(15,23,42,.92);padding:12px 14px;margin:7px 0">'+
+   '<div style="font-weight:900;font-size:15px;color:'+c.col+'">'+c.name+(lv?' (Lv.'+(lv+1)+')':'')+'</div>'+
+   '<div style="font-size:12px;color:#e2e8f0;margin-top:3px">'+c.desc+'</div></button>';
+ }).join('');
+ pane.innerHTML='<b>無盡肉鴿生存・第 '+endlessWave+' 波突破！</b><h1 id="dialogName">奧義強化・三選一</h1>'+
+  '<p>選擇一項流派強化進入第 '+(endlessWave+1)+' 波（同步回復 35 體力）：</p>'+cardsHtml;
+ modal.hidden=false;
+ pane.querySelectorAll('[data-rogue]').forEach(btn=>btn.onclick=()=>{
+  const id=btn.dataset.rogue;
+  roguePerks[id]=(roguePerks[id]||0)+1;
+  P.hp=Math.min(100,P.hp+35);P.guard=100;
+  endlessWave++;modal.hidden=true;mode='play';last=0;
+  spawnEndlessWave(endlessWave);
+ });
+}
+function startEndlessMode(cid){
+ heroChar=cid||heroChar;syncHeroUI();
+ reset(false,0,false,true);
+ endlessMode=true;endlessWave=1;roguePerks={};rogueSkillCnt=0;
+ worldW=1600;P.x=800;cam=800;
+ spawnEndlessWave(1);
+}
 let P,practice=false,vsMode=false,vsPick={hero:'kenshin',bossWave:0},diff='normal',pickups=[],slow=false,lastMove=null,notice=null,clock=0,queued='',queuedAt=-9,pickId=0,popups=[],slowMo=0,camZoom=0,comboPop=0;
 const DIFF_CFG={easy:{label:'初學',parryBonus:.12,healWave:45,bossSpd:.84,dmgMul:.78},normal:{label:'標準',parryBonus:0,healWave:26,bossSpd:1,dmgMul:1},hard:{label:'修羅',parryBonus:-.05,healWave:15,bossSpd:1.22,dmgMul:1.22}};
 function dcfg(){return DIFF_CFG[diff]||DIFF_CFG.normal}
@@ -811,7 +898,7 @@ function lf2SpawnZone(zIdx){
  }
 }
 function reset(train=false,initialWave=0,isVs=false,isLf2=false){
- unlock();release();clearFilm();pvpCleanup(false);practice=train;vsMode=!!isVs;lf2Mode=!!isLf2;coopMode=false;lf2Zone=0;lf2Go=false;wave=initialWave;score=0;combo=comboT=0;P=player();P.vanish=false;time=0;
+ unlock();release();clearFilm();pvpCleanup(false);practice=train;vsMode=!!isVs;lf2Mode=!!isLf2;coopMode=false;endlessMode=false;endlessWave=0;roguePerks={};rogueSkillCnt=0;lf2Zone=0;lf2Go=false;wave=initialWave;score=0;combo=comboT=0;P=player();P.vanish=false;time=0;
  if(!train&&!isVs&&!isLf2&&!unlockedSet.has(heroChar))heroChar='kenshin';
  lastMove=null;slow=false;mode='play';modal.hidden=true;app.className=train?'dojo':(isLf2?'lf2':'');
  $('#slow').textContent='1× 正常';$('#slow').classList.remove('on');
@@ -821,7 +908,7 @@ function reset(train=false,initialWave=0,isVs=false,isLf2=false){
 }
 function beginWave(){
  const w=waves[wave];
- spawnWait=0;enemies=[];projs=[];hazards=[];clones=[];lf2Sparks=[];afterimages=[];skillFlash=null;dialogue=null;clash=null;P.x=340;P.z=P.vz=P.dash=P.atk=0;P.guard=100;P.stun=0;P.skillGcd=0;P.lastArt='';P.lastArtT=0;P.chainCancels=0;P.airJumped=false;if(P.hp>50)P.awakened=false;popups=[];pickups=[];slowMo=0;camZoom=0;comboPop=0;P.dir=1;P.cool={};P.pose=null;P.walk=0;P.vanish=false;
+ spawnWait=0;enemies=[];projs=[];hazards=[];clones=[];lf2Sparks=[];afterimages=[];skillFlash=null;impactFrameT=0;stylePts=0;styleDecayT=0;stylePopT=0;styleRecent=[];dialogue=null;clash=null;P.x=340;P.z=P.vz=P.dash=P.atk=0;P.guard=100;P.stun=0;P.skillGcd=0;P.lastArt='';P.lastArtT=0;P.chainCancels=0;P.airJumped=false;if(P.hp>50)P.awakened=false;popups=[];pickups=[];slowMo=0;camZoom=0;comboPop=0;P.dir=1;P.cool={};P.pose=null;P.walk=0;P.vanish=false;
  worldW=lf2Mode?3400:1760;
  lf2Zone=0;lf2Go=false;
  $('#chapter').textContent=practice?'招式演武・'+w.boss.short:(vsMode?'自由對戰・'+w.boss.short:(lf2Mode?'LF2 闖關・'+w.title:w.act+'・'+w.title));
@@ -984,12 +1071,14 @@ function openLf2Select(){
    '<div class="vs-grid">'+hCards+'</div>'+
    '<div class="vs-sec">選擇出發關卡（目前：'+waves[lf2Pick.stage].title+'）</div><div class="vs-grid">'+sCards+'</div>'+
    '<button class="entry primary" id="startLf2Btn">出發 LF2 闖關！</button>'+
+   '<button class="entry" id="startEndlessBtn" style="background:linear-gradient(135deg,#7c2d12,#be123c);color:#fef08a;border:1.5px solid #facc15;font-weight:900">🔥 無盡肉鴿生存（每波三選一強化）</button>'+
    '<button class="entry" id="lf2MovesBtn">查看「'+HERO_KITS[lf2Pick.hero].short+'」招式表</button>'+
    '<button class="link" id="closeLf2">返回封面</button>';
   modal.hidden=false;
   pane.querySelectorAll('[data-lf2hero]').forEach(btn=>btn.onclick=()=>{lf2Pick.hero=btn.dataset.lf2hero;heroChar=lf2Pick.hero;syncHeroUI();sound('guard');renderLf2()});
   pane.querySelectorAll('[data-lf2stage]').forEach(btn=>btn.onclick=()=>{lf2Pick.stage=Number(btn.dataset.lf2stage);sound('guard');renderLf2()});
   $('#startLf2Btn').onclick=()=>{heroChar=lf2Pick.hero;syncHeroUI();reset(false,lf2Pick.stage,false,true)};
+  $('#startEndlessBtn').onclick=()=>{startEndlessMode(lf2Pick.hero)};
   $('#lf2MovesBtn').onclick=()=>openMoveList(lf2Pick.hero,false,true,openLf2Select);
   $('#closeLf2').onclick=()=>{modal.hidden=true};
  };
@@ -1140,7 +1229,7 @@ function checkPlayerHikoAwaken(){
  }
 }
 function damage(e,n,dir,launch=0,push=104,opts={}){
- if(e.dead)return;
+ if(e.dead||(coopMode&&pvpRole==='guest'))return;
  if(!practice&&e.inv>0&&!opts.finisher){sound('guard');return}
  const isHikoBoss=e.isBoss&&e.bossId==='hiko';
  if(isHikoBoss&&!e.awakened&&!opts.finisher&&launch<200&&e.hit<=0){
@@ -1200,7 +1289,8 @@ function damage(e,n,dir,launch=0,push=104,opts={}){
   score+=e.isBoss?350:100;e.knock=dir*Math.max(165,push);launch=Math.max(launch,352);e.tumble=dir;
   if(!practice&&e.isBoss&&e.bossId)unlockHero(e.bossId);
   if(!practice&&!vsMode&&!e.isBoss&&Math.random()<.58){
-   pickups.push({x:clamp(e.x,50,worldW-50),kind:Math.random()<.55?'hp':'ki',t:12});
+   const pool=lf2Mode?['hp','sake','bat','shuriken','bomb']:['hp','ki'];
+   pickups.push({x:clamp(e.x,50,worldW-50),y:e.y||0,kind:pool[Math.floor(Math.random()*pool.length)],t:16});
   }
  }else if(e.isBoss&&!opts.finisher){
   hurtBossGuard(e,opts.isArt?14:(opts.chain3?9:4),dir);
@@ -1229,7 +1319,11 @@ function strike(){
   }
  }
  burst('slash',P.x,P.z+53,P.dir,.23,P.chain);
- if(hit){if(lf2Mode||coopMode)P.guard=Math.min(100,(P.guard??100)+10);stop=P.chain===3?.075:.05;shake=P.chain===3?6.5:4;sound('hit',1+Math.min(combo,12)*.022);buzz(P.chain===3?22:12);if(combo%4===0)alertHit('hit',null)}
+ if(roguePerks.waveSlash){
+  const lv=roguePerks.waveSlash;
+  spawnProj({kind:'dragon_wave',x:P.x+P.dir*28,y:P.y||0,z:48,vx:P.dir*520,dir:P.dir,dmg:14*lv,radius:36+lv*6,max:.55,col:kit().accent||'#38bdf8',pierce:true,push:95});
+ }
+ if(hit){if(P.weapon?.uses>0){P.weapon.uses--;shake=Math.max(shake,9);addPop('全壘打重擊!',P.x+P.dir*54,P.z+92,'#facc15',true);for(const e of enemies)if(!e.dead&&Math.abs(e.x-P.x)<150&&Math.abs((e.y||0)-(P.y||0))<44){e.knock=P.dir*320;e.vz=Math.max(e.vz,210);}if(P.weapon.uses<=0)P.weapon=null;}if(lf2Mode||coopMode)P.guard=Math.min(100,(P.guard??100)+10);stop=P.chain===3?.075:.05;shake=P.chain===3?6.5:4;sound('hit',1+Math.min(combo,12)*.022);buzz(P.chain===3?22:12);if(combo%4===0)alertHit('hit',null)}
 }
 let slashHeld=false;
 function releaseChargeSlash(){
@@ -1417,6 +1511,7 @@ function startSmoothDash(f,vx,dur,dmg,col,opts={}){
  f.inv=Math.max(f.inv||0,opts.inv||.26);
 }
 function lf2HitArea(cx,cy,rx,dmg,dir,launch=0,push=115,status=null,statusDur=2.5,big=false){
+ if(coopMode&&pvpRole==='guest')return false;
  let hitAny=false;
  for(const e of enemies){
   if(e.dead)continue;
@@ -1442,7 +1537,8 @@ function castLf2UniqueSkill(f,slot){
  const castCol=cid==='shishio'||cid==='zenki'?'#fb923c':cid==='killua'||cid==='aoshi'||cid==='sojiro'?'#38bdf8':cid==='greenranger'?'#34d399':cid==='kurogasa'?'#e879f9':cid==='minato'||cid==='hiko'?'#fde047':'#fb7185';
  emitHitSparks(f.x+d*24,y,(f.z||0)+48,castCol,7);
  addAfterimage(f,castCol);
- skillFlash={t:.18,max:.18,col:castCol};
+ skillFlash={t:.18,max:.18,col:castCol};addStyle(cid+'_'+slot,16);
+ if(f===P&&roguePerks.autoClone){rogueSkillCnt++;if(rogueSkillCnt>=3){rogueSkillCnt=0;spawnClone(P,cid,-38,0,castCol);addPop('肉鴿影分身!',P.x,P.z+104,'#c084fc',true);}}
  for(let k=0;k<3;k++)emitSpark({kind:'run_puff',x:f.x-d*(8+k*8),y,z:4,vx:-d*(60+k*25),vz:24+k*8,size:7+k*2,max:.3,col:'#f5ebd6'});
  if(cid==='kenshin'){
   if(slot==='dual'){sound('slash',1.25);spawnProj({kind:'dragon_wave',x:f.x+d*30,y,z:48,vx:d*520,dir:d,dmg:20*aw,radius:44,max:.62,col:'#f43f5e',pierce:true,push:120});spawnProj({kind:'dragon_wave',x:f.x+d*6,y,z:54,vx:d*560,dir:d,dmg:16*aw,radius:36,max:.62,col:'#fde047',pierce:true,push:120});}
@@ -1520,6 +1616,12 @@ function castLf2UniqueSkill(f,slot){
 }
 function stepLf2Entities(dt){
  if(skillFlash){skillFlash.t-=dt;if(skillFlash.t<=0)skillFlash=null;}
+ if(impactFrameT>0)impactFrameT=Math.max(0,impactFrameT-dt);
+ if(stylePopT>0)stylePopT=Math.max(0,stylePopT-dt);
+ if(stylePts>0){
+  if(styleDecayT>0)styleDecayT-=dt;
+  else stylePts=Math.max(0,stylePts-dt*26);
+ }
  // Sparks & Afterimages
  for(let i=lf2Sparks.length-1;i>=0;i--){
   const s=lf2Sparks[i];s.t-=dt;
@@ -1533,47 +1635,52 @@ function stepLf2Entities(dt){
  for(let i=afterimages.length-1;i>=0;i--){
   afterimages[i].t-=dt;if(afterimages[i].t<=0)afterimages.splice(i,1);
  }
- // Hero buffs, smooth glide dash & Fire-Walk mode
- if(P){
-  if((P.superArmor||0)>0)P.superArmor=Math.max(0,P.superArmor-dt);
-  if((P.stealth||0)>0)P.stealth=Math.max(0,P.stealth-dt);
-  if((P.thorns||0)>0)P.thorns=Math.max(0,P.thorns-dt);
-  if((P.lifesteal||0)>0)P.lifesteal=Math.max(0,P.lifesteal-dt);
-  if((P.haste||0)>0){
-   P.haste=Math.max(0,P.haste-dt);
-   P.hasteGhostT=(P.hasteGhostT||0)-dt;
-   if(P.hasteGhostT<=0&&Math.abs(P.walk)>0){P.hasteGhostT=.07;addAfterimage(P,'#38bdf8');}
+ // Hero buffs, smooth glide dash & Fire-Walk mode (supports both 1P & 2P in Co-op!)
+ const _heroes=(coopMode&&P2)?[P,P2]:(P?[P]:[]);
+ const _isGuestCoop=coopMode&&pvpRole==='guest';
+ for(const H of _heroes){
+  if(!H)continue;
+  if((H.superArmor||0)>0)H.superArmor=Math.max(0,H.superArmor-dt);
+  if((H.stealth||0)>0)H.stealth=Math.max(0,H.stealth-dt);
+  if((H.thorns||0)>0)H.thorns=Math.max(0,H.thorns-dt);
+  if((H.lifesteal||0)>0)H.lifesteal=Math.max(0,H.lifesteal-dt);
+  if((H.haste||0)>0){
+   H.haste=Math.max(0,H.haste-dt);
+   H.hasteGhostT=(H.hasteGhostT||0)-dt;
+   if(H.hasteGhostT<=0&&Math.abs(H.walk)>0){H.hasteGhostT=.07;addAfterimage(H,'#38bdf8');}
   }
-  if((P.fireWalk||0)>0){
-   P.fireWalk=Math.max(0,P.fireWalk-dt);P.fireWalkT=(P.fireWalkT||0)-dt;
-   if(P.fireWalkT<=0){P.fireWalkT=.2;spawnHazard({kind:'fire_trail',x:P.x,y:P.y||0,dmg:14,radius:52,max:2.5,tickInt:.42,dir:P.dir,status:'burn',statusDur:2.6});}
+  if((H.fireWalk||0)>0){
+   H.fireWalk=Math.max(0,H.fireWalk-dt);H.fireWalkT=(H.fireWalkT||0)-dt;
+   if(H.fireWalkT<=0){H.fireWalkT=.2;spawnHazard({kind:'fire_trail',x:H.x,y:H.y||0,dmg:14,radius:52,max:2.5,tickInt:.42,dir:H.dir,status:'burn',statusDur:2.6});}
   }
-  if((P.dashT||0)>0){
-   P.dashT=Math.max(0,P.dashT-dt);
-   P.dashGhostT=(P.dashGhostT||0)-dt;
-   if(P.dashGhostT<=0){P.dashGhostT=.032;addAfterimage(P,P.dashCol||'#60a5fa');emitSpark({kind:'ember',x:P.x,y:P.y||0,z:(P.z||0)+36+Math.random()*20,vx:-(P.dashVx||0)*.2,vz:40+Math.random()*60,size:5,max:.28,col:P.dashCol||'#60a5fa'});}
-   P.x=clamp(P.x+(P.dashVx||0)*dt,36,worldW-36);
-   const d=Math.sign(P.dashVx||P.dir)||1;
-   for(const e of enemies){
-    if(e.dead)continue;
-    if(Math.abs(e.x-P.x)<=62&&Math.abs((e.y||0)-(P.y||0))<=50){
-     if(!P.dashHitSet.has(e)){
-      P.dashHitSet.add(e);
-      damage(e,Math.round(P.dashDmg||24),d,P.dashDrag?60:145,P.dashDrag?40:155,{isArt:true});
-      emitHitSparks(e.x,e.y||0,e.z+48,P.dashCol||'#60a5fa',10);
-      if(P.dashStatus)applyStatus(e,P.dashStatus,P.dashStatusDur||2.5);
-      if(P.dashToku)spawnHazard({kind:'toku_delay',x:e.x,y:e.y||0,dmg:28,radius:95,max:.38,tickInt:9,dir:d,launch:240,push:190,col:'#f97316'});
-      if(P.dashDrag&&!e.isBoss)P.dashDragged.push(e);
-      sound('hit',1.15);
+  if((H.dashT||0)>0){
+   H.dashT=Math.max(0,H.dashT-dt);
+   H.dashGhostT=(H.dashGhostT||0)-dt;
+   if(H.dashGhostT<=0){H.dashGhostT=.032;addAfterimage(H,H.dashCol||'#60a5fa');emitSpark({kind:'ember',x:H.x,y:H.y||0,z:(H.z||0)+36+Math.random()*20,vx:-(H.dashVx||0)*.2,vz:40+Math.random()*60,size:5,max:.28,col:H.dashCol||'#60a5fa'});}
+   if(!_isGuestCoop){
+    H.x=clamp(H.x+(H.dashVx||0)*dt,36,worldW-36);
+    const d=Math.sign(H.dashVx||H.dir)||1;
+    for(const e of enemies){
+     if(e.dead)continue;
+     if(Math.abs(e.x-H.x)<=62&&Math.abs((e.y||0)-(H.y||0))<=50){
+      if(!H.dashHitSet.has(e)){
+       H.dashHitSet.add(e);
+       damage(e,Math.round(H.dashDmg||24),d,H.dashDrag?60:145,H.dashDrag?40:155,{isArt:true});
+       emitHitSparks(e.x,e.y||0,e.z+48,H.dashCol||'#60a5fa',10);
+       if(H.dashStatus)applyStatus(e,H.dashStatus,H.dashStatusDur||2.5);
+       if(H.dashToku)spawnHazard({kind:'toku_delay',x:e.x,y:e.y||0,dmg:28,radius:95,max:.38,tickInt:9,dir:d,launch:240,push:190,col:'#f97316'});
+       if(H.dashDrag&&!e.isBoss)H.dashDragged.push(e);
+       sound('hit',1.15);
+      }
      }
     }
-   }
-   if(P.dashDrag&&P.dashDragged?.length){
-    for(const e of P.dashDragged){if(!e.dead){e.x=clamp(P.x+d*46,36,worldW-36);e.y=P.y||0;e.hit=.2;}}
-    if(P.dashT<=0){
-     spawnHazard({kind:'ring_blast',x:P.x+d*48,y:P.y||0,dmg:20,radius:105,max:.46,tickInt:.6,dir:d,launch:230,push:230,col:P.dashCol||'#60a5fa'});
-     emitHitSparks(P.x+d*48,P.y||0,46,P.dashCol||'#60a5fa',14);
-     sound('boom');P.dashDragged=[];
+    if(H.dashDrag&&H.dashDragged?.length){
+     for(const e of H.dashDragged){if(!e.dead){e.x=clamp(H.x+d*46,36,worldW-36);e.y=H.y||0;e.hit=.2;}}
+     if(H.dashT<=0){
+      spawnHazard({kind:'ring_blast',x:H.x+d*48,y:H.y||0,dmg:20,radius:105,max:.46,tickInt:.6,dir:d,launch:230,push:230,col:H.dashCol||'#60a5fa'});
+      emitHitSparks(H.x+d*48,H.y||0,46,H.dashCol||'#60a5fa',14);
+      sound('boom');H.dashDragged=[];
+     }
     }
    }
   }
@@ -1589,7 +1696,7 @@ function stepLf2Entities(dt){
    if(dist>72){cl.x=clamp(cl.x+(dx/dist)*260*dt,36,worldW-36);cl.y=clamp(cl.y+(dy/dist)*135*dt,-52,46);cl.walk+=dt*9;}
    else if(cl.cd<=0){
     cl.atk=cl.atkMax=.24;cl.cd=.55;cl.chain=(cl.chain%3)+1;
-    damage(tgt,15,cl.dir,85,90,{isArt:true});
+    if(!_isGuestCoop)damage(tgt,15,cl.dir,85,90,{isArt:true});
     emitHitSparks(tgt.x,tgt.y||0,tgt.z+46,cl.col||'#facc15',7);
     burst('slash',cl.x+cl.dir*24,48,cl.dir,.24,2,cl.y);sound('slash',1.4);
    }
@@ -1676,6 +1783,16 @@ function stepLf2Entities(dt){
    }
   }
   pr.x+=pr.vx*dt;pr.y+=(pr.vy||0)*dt;pr.z=Math.max(0,pr.z+(pr.vz||0)*dt);
+  if(pr.kind==='lf2_bomb'){
+   pr.z=Math.max(0,(pr.z||0)+(pr.vz||0)*dt);pr.vz=(pr.vz||0)-620*dt;
+   if(pr.z<=0&&pr.vz<-40){pr.vz*=-.48;pr.vx*=.72;sound('step');}
+   if(pr.t<=.05){
+    burst('toku_boom',pr.x,44,pr.dir,.72,1.25);sound('boom');shake=Math.max(shake,13);
+    emitCraterDebris(pr.x,pr.y||0,'#f97316',12);
+    lf2HitArea(pr.x,pr.y||0,124,pr.dmg,pr.dir,240,320,'burn',2.4,true);
+    projs.splice(i,1);continue;
+   }
+  }
   if(pr.t<=0||pr.x<10||pr.x>worldW-10){projs.splice(i,1);continue}
   for(const e of enemies){
    if(e.dead||pr.hitSet.has(e))continue;
@@ -2228,7 +2345,17 @@ function drawLf2Entities(){
      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(mx,my);ctx.lineTo(Math.cos(a)*r*1.85,Math.sin(a)*r*1.85);ctx.stroke();
     }
     ctx.restore();
-   }else if(pr.kind==='shockwave'){
+    }else if(pr.kind==='lf2_bomb'){
+     // Spinning lit gunpowder bomb with glowing spark fuse!
+     ctx.restore();
+     ctx.save();ctx.rotate(time*12);
+     const bg=ctx.createRadialGradient(-4,-4,2,0,0,15);
+     bg.addColorStop(0,'#475569');bg.addColorStop(.5,'#1e293b');bg.addColorStop(1,'#020617');
+     ctx.fillStyle=bg;ctx.beginPath();ctx.arc(0,0,14,0,tau);ctx.fill();
+     ctx.strokeStyle='#fb923c';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(6,-11);ctx.quadraticCurveTo(14,-20,18,-14);ctx.stroke();
+     ctx.globalCompositeOperation='lighter';radialBloom(18,-14,16,'#ffffff','#f97316');
+     ctx.restore();
+    }else if(pr.kind==='shockwave'){
     // Anji's Rolling Jagged Earth-Shatter Rock Spikes!
     radialBloom(0,-14,58,pr.col,'rgba(255,255,255,0)');
     ctx.restore();
@@ -2435,6 +2562,21 @@ function action(a){
   if(P.z<=0&&P.dash<=0){P.vz=399;P.z=1;P.airJumped=false;P.airSlashes=0;for(let k=-1;k<=1;k++)emitSpark({kind:'run_puff',x:P.x+k*10,y:P.y||0,z:4,vx:k*40,vz:22,size:7,max:.26,col:'#f5ebd6'});sound('step');}
   else if(P.z>6&&!P.airJumped&&P.dash<=0){P.airJumped=true;P.vz=heroChar==='sojiro'?395:365;P.airSlashes=0;for(let k=-2;k<=2;k++)emitSpark({kind:'run_puff',x:P.x+k*10,y:P.y||0,z:P.z,vx:k*52,vz:-15,size:7,max:.28,col:heroChar==='sojiro'?'#7dd3fc':'#ffffff'});sound('slash',1.32);addPop(heroChar==='sojiro'?'縮地二段!':'二段跳!',P.x,P.z+66,heroChar==='sojiro'?'#7dd3fc':'#e2e8f0',false)}
  }else if(a==='slash'){
+  const brokenBoss=enemies.find(e=>e.isBoss&&!e.dead&&(e.broken||0)>0&&Math.abs(e.x-P.x)<125&&Math.abs((e.y||0)-(P.y||0))<56);
+  if(brokenBoss&&!cut&&!dialogue){
+   const d=Math.sign(brokenBoss.x-P.x)||P.dir;P.dir=d;
+   const ox=P.x,oy=P.y||0;
+   P.x=clamp(brokenBoss.x+d*88,40,worldW-40);P.inv=.7;P.atk=.34;P.atkMax=.34;P.hitDone=true;
+   spawnTeleportFx(P,ox,oy,P.x,P.y||0,'#facc15','slash');
+   impactFrameT=.082;slowMo=.22;camZoom=.11;shake=18;
+   brokenBoss.broken=0;brokenBoss.guard=100;
+   damage(brokenBoss,68,d,240,210,{finisher:true,isArt:true});
+   gain(30);addStyle('boss_exec',58);
+   burst('rift',brokenBoss.x,56,d,.85,1.5);burst('quake',brokenBoss.x,0,d,.6,1.35);
+   addPop('⚡ 一閃處決！',brokenBoss.x,brokenBoss.z+108,'#facc15',true);
+   sound('ult',1.25);sound('boom');buzz([20,15,45]);
+   return;
+  }
   if(P.atk>.075||P.dash>0){queued='slash';queuedAt=time;return}
   const e=nearest(heroChar==='saito'?120:98);if(e&&!held.right&&!held.left)P.dir=Math.sign(e.x-P.x)||P.dir;
   if(P.z>6&&(P.airSlashes||0)<2){P.vz=Math.max(P.vz,122);P.airSlashes=(P.airSlashes||0)+1}
@@ -2470,7 +2612,7 @@ function startArt(id,target,isCancel=false){
   $('#replay').hidden=false;
  }
  if(!m.cd&&!practice)P.ki=0;
- else if((lf2Mode||coopMode)&&m.cd){if(!practice)P.guard=Math.max(0,(P.guard??100)-(LF2_STA[id]||24));P.cool[id]=0;}
+ else if((lf2Mode||coopMode)&&m.cd){const sc=Math.round((LF2_STA[id]||24)*(roguePerks.staSurge?.55:1));if(!practice)P.guard=Math.max(0,(P.guard??100)-sc);P.cool[id]=0;}
  else if(!practice)P.cool[id]=m.cd;
  P.inv=.18;P.walk=P.dash=P.atk=P.hurt=0;P.skillGcd=0;P.dir=dir;P.kind=id;queued='';notice=null;
  if(isCancel){
@@ -2940,13 +3082,13 @@ function updateArt(dt){
      burst('quake',gx,0,d,.55,1.35);sound('boom');shake=16+i*2;
     }
    }
-   if(event('hit',.68)){impact(e,98,490,210,d,true);splash(86,430,190,480);sound('boom')}
+   if(event('hit',.68)){impactFrameT=.072;impact(e,98,490,210,d,true);splash(86,430,190,480);sound('boom')}
   }else if(hc==='zenki'){
    P.z=0;
    if(event('unseal',.38)){P.awakened=true;burst('zenki_unseal',P.x,56,d,1.25,1.65);burst('quake',P.x,0,d,.78,1.6);sound('ult');sound('boom');shake=20;buzz([35,20,65])}
    if(t<.56){P.x=c.sx;pose(-.14,6,-1.65,24,-60,12,0,1)}
    else{const u=out(seg(t,.56,.72));P.x=lerp(c.sx,clamp(c.tx+d*126,40,worldW-40),u);pose(.74,18,.38,48,-44,24,0,1)}
-   if(event('hit',.64)){impact(e,108,510,195,d,true);splash(94,450,205,520);burst('zenki_axe',c.tx,0,d,1.0,1.75);burst('zenki_unseal',c.tx,56,d,.95,1.55);burst('rift',c.tx,54,d,1.05,1.25);sound('boom');shake=25}
+   if(event('hit',.64)){impactFrameT=.072;impact(e,108,510,195,d,true);splash(94,450,205,520);burst('zenki_axe',c.tx,0,d,1.0,1.75);burst('zenki_unseal',c.tx,56,d,.95,1.55);burst('rift',c.tx,54,d,1.05,1.25);sound('boom');shake=25}
    if(t>.96&&P.hp>50)P.awakened=false;
   }else if(hc==='hiko'){
    P.z=0;
@@ -3009,7 +3151,21 @@ function land(e){
  const fellFast=(e.vz||0)<-160;
  e.z=0;e.vz=0;
  if(!e.dead){
-  if((lf2Mode||coopMode)&&fellFast&&!e.airBounce){
+  if((lf2Mode||coopMode)&&!e.dead){
+  if(e.bowledT>0)e.bowledT=Math.max(0,e.bowledT-dt);
+  if(Math.abs(e.knock)>155){
+   for(const oth of enemies){
+    if(oth===e||oth.dead||(oth.bowledT||0)>0)continue;
+    if(Math.abs(oth.x-e.x)<36&&Math.abs((oth.y||0)-(e.y||0))<34){
+     oth.bowledT=.48;oth.knock=e.knock*.82;oth.vz=Math.max(oth.vz||0,170);oth.z=Math.max(oth.z||0,4);
+     damage(oth,14,Math.sign(e.knock)||1,160,e.knock*.8,{isArt:false});
+     emitHitSparks(oth.x,oth.y||0,46,'#facc15',6);
+     addPop('保齡球連鎖!',oth.x,oth.z+86,'#facc15',true);
+    }
+   }
+  }
+ }
+ if((lf2Mode||coopMode)&&fellFast&&!e.airBounce){
    e.airBounce=true;e.z=1;e.vz=82;sound('step');
    for(let k=-1;k<=1;k++)emitSpark({kind:'run_puff',x:e.x+k*12,y:e.y||0,z:4,vx:k*55,vz:26,size:8,max:.32,col:'#f5ebd6'});
    return;
@@ -3566,17 +3722,29 @@ function update(dt){
   }
  }else if(!slashHeld){P.chargeT=0;P.chargeFull=false;}
  if(P.stun>0)held.guard=false;
- else if(!held.guard)P.guard=Math.min(100,(P.guard??100)+((lf2Mode||coopMode)?(heroChar==='greenranger'?36:24):(heroChar==='greenranger'?34:18))*dt);
+ else if(!held.guard)P.guard=Math.min(100,(P.guard??100)+((lf2Mode||coopMode)?(heroChar==='greenranger'?36:24):(heroChar==='greenranger'?34:18))*(roguePerks.staSurge?1.8:1)*dt);
  camZoom*=Math.pow(.004,dt);if(camZoom<.001)camZoom=0;
  comboPop=Math.max(0,comboPop-dt*5.5);
  stepLf2Entities(dt);
  for(const p of popups){p.t-=dt;p.z+=p.vz*dt;p.vz*=Math.pow(.06,dt)}
  popups=popups.filter(p=>p.t>0);
+ function applyLf2Pickup(f,pk){
+  const d=f.dir||1,y=f.y||0;
+  if(pk.kind==='hp'){f.hp=Math.min(100,f.hp+24);addPop('飯糰 +24 體',f.x,f.z+76,'#4ade80',true);}
+  else if(pk.kind==='sake'){f.guard=Math.min(100,(f.guard??100)+65);f.ki=clamp(f.ki+24,0,100);addPop('清酒 +精力+氣',f.x,f.z+76,'#38bdf8',true);}
+  else if(pk.kind==='bat'){f.weapon={kind:'bat',uses:4};addPop('裝備鐵棒 (4擊)!',f.x,f.z+84,'#facc15',true);sound('ult',1.2);}
+  else if(pk.kind==='shuriken'){
+   addPop('三連手裏劍!',f.x,f.z+80,'#e2e8f0',true);sound('slash',1.55);
+   for(const vy of [-70,0,70])spawnProj({kind:'kunai',x:f.x+d*24,y:clamp(y+vy*.1,-54,48),z:46,vx:d*640,vy,dir:d,dmg:20,radius:28,max:.8,col:'#e2e8f0',pierce:true,push:140});
+  }else if(pk.kind==='bomb'){
+   addPop('投擲火藥彈!',f.x,f.z+84,'#fb923c',true);sound('slash',1.1);
+   spawnProj({kind:'lf2_bomb',x:f.x+d*24,y,z:52,vx:d*340,vz:210,dir:d,dmg:38,radius:44,max:1.05,col:'#f97316',pierce:false,push:320,launch:240});
+  }else{f.ki=clamp(f.ki+28,0,100);addPop('+28% 氣',f.x,f.z+76,'#38bdf8',true);}
+ }
  for(let i=pickups.length-1;i>=0;i--){
   const pk=pickups[i];pk.t-=dt;
-  if(Math.abs(P.x-pk.x)<44&&P.z<42){
-   if(pk.kind==='hp'){P.hp=Math.min(100,P.hp+18);addPop('+18 體',P.x,P.z+76,'#4ade80',true)}
-   else{gain(28);addPop('+28% 氣',P.x,P.z+76,'#38bdf8',true)}
+  if(Math.abs(P.x-pk.x)<46&&P.z<44&&Math.abs((P.y||0)-(pk.y||0))<40){
+   applyLf2Pickup(P,pk);
    sound('guard');pickups.splice(i,1);
   }else if(pk.t<=0)pickups.splice(i,1);
  }
@@ -3604,7 +3772,7 @@ function update(dt){
  P.x=clamp(P.x,32,maxX);
  if(P.z>0||P.vz>0){
   P.z+=P.vz*dt-450*dt*dt;P.vz-=900*dt;
-  if(P.z<=0){P.z=P.vz=0;P.airJumped=false;P.airSlashes=0;burst('dust',P.x,0,P.dir,.22,.6)}
+  if(P.z<=0){P.z=P.vz=0;if(roguePerks.jumpBolt&&P.airJumped){const tE=enemies.find(x=>!x.dead);spawnHazard({kind:'lightning_strike',x:tE?tE.x:P.x+P.dir*70,y:tE?(tE.y||0):(P.y||0),dmg:24*roguePerks.jumpBolt,radius:86,max:.65,tickInt:.4,dir:P.dir,launch:220,status:'shock',statusDur:1.2});sound('boom');}P.airJumped=false;P.airSlashes=0;burst('dust',P.x,0,P.dir,.22,.6)}
  }
  if(P.atk>0){P.atk-=dt;if(!P.hitDone&&P.atk<=P.atkMax*.55){P.hitDone=true;strike()}}
  if(queued&&time-queuedAt>.22)queued='';
@@ -3615,11 +3783,13 @@ function update(dt){
   lf2Zone++;lf2Go=false;lf2SpawnZone(lf2Zone);
  }
  if(!enemies.length){
+  if(endlessMode){openRogueDraft();return;}
   if(lf2Mode&&lf2Zone<3){
    if(!lf2Go){
     lf2Go=true;sound('guard');
-    pickups.push({x:clamp(P.x+75,60,worldW-60),kind:'hp',t:16});
-    pickups.push({x:clamp(P.x+125,60,worldW-60),kind:'ki',t:16});
+    pickups.push({x:clamp(P.x+75,60,worldW-60),y:0,kind:'hp',t:18});
+    pickups.push({x:clamp(P.x+125,60,worldW-60),y:10,kind:'sake',t:18});
+    pickups.push({x:clamp(P.x+175,60,worldW-60),y:-12,kind:Math.random()<.5?'bat':'bomb',t:20});
     addPop('區域淨空！前進 GO →',P.x+40,96,'#4ade80',true);
    }
   }else{
@@ -4283,13 +4453,16 @@ function defaultPose(o,hero,still=false){
  let p={lean:walking?.21:.075,bend:walking?Math.abs(step)*3:0,angle:-.66,hand:17,hy:-44,legs:0,fly:!still&&o.z>2?.67:0,arm:0,swirl:1,step};
  if(still)return p;
  if(o.pose)return o.pose;
- if(hero){
-  if(o.hurt>0)p.lean=-.28;
-  if(o.dash>0)Object.assign(p,{lean:.77,bend:14,angle:2.98,hand:-5,legs:13,hy:-43});
-  if(held.guard)Object.assign(p,{lean:.13,bend:8,angle:-1.43,hand:25,hy:-52,arm:1});
-  if(o.atk>0){
-   let t=1-o.atk/o.atkMax,u=mix(t,.06,.66),f=sine(t);
-   Object.assign(p,{lean:.09+.34*f,bend:6*f,angle:o.chain===2?.64-2.18*u:-1.83+2.36*u,hand:14+26*f,hy:-49-15*f,legs:9*f,arm:f});
+ if(hero||o.pvpChar){
+  if(o.downed)Object.assign(p,{lean:-.55,bend:18,angle:1.5,hand:-14,hy:-36,arm:-1,legs:4});
+  else{
+   if(o.hurt>0)p.lean=-.28;
+   if(o.dash>0||(o.dashT||0)>0)Object.assign(p,{lean:.77,bend:14,angle:2.98,hand:-5,legs:13,hy:-43});
+   if(hero&&held.guard)Object.assign(p,{lean:.13,bend:8,angle:-1.43,hand:25,hy:-52,arm:1});
+   if(o.atk>0){
+    let t=clamp(1-o.atk/(o.atkMax||.26),0,1),u=mix(t,.06,.66),f=sine(t);
+    Object.assign(p,{lean:.09+.34*f,bend:6*f,angle:o.chain===2?.64-2.18*u:-1.83+2.36*u,hand:14+26*f,hy:-49-15*f,legs:9*f,arm:f});
+   }
   }
  }else if(o.dead||o.hit>0||o.z>0){
   Object.assign(p,{lean:-.3,angle:1.49,hand:-12,hy:-50,fly:.9,arm:-1,legs:2})
@@ -5110,25 +5283,38 @@ function effect(f){
    path([[rx,ry],[rx+9,ry-6],[rx+13,ry+4],[rx+2,ry+7]],i%2?'#443326':'#785a43',ink,1.2);
   }
  }else if(f.kind==='fire_blast'){
-  // Shishio 紅蓮腕: Billowing multi-lobe gunpowder fireball + curling flame tongues!
-  const r=(28+out(t)*102)*k;
-  // Dark gunpowder smoke lobes behind
-  for(let i=0;i<8;i++){
-   const a=i*tau/8+t*1.6,lx=Math.cos(a)*r*.68,ly=Math.sin(a)*r*.62;
-   oval(lx,ly,r*.44,r*.44,'rgba(36,16,12,.68)',null);
+  // Shishio 紅蓮腕: High-contrast anime gunpowder shockwave detonation (soft volumetric glow + razor sparks + smoke wisps!)
+  const r=(32+out(t)*118)*k;
+  ctx.save();
+  // Soft dark soot aura behind (feathered gradient, zero flat circle edges!)
+  for(let i=0;i<5;i++){
+   const a=i*tau/5+t*1.1,lx=Math.cos(a)*r*.52,ly=Math.sin(a)*r*.44-t*18;
+   const sg=ctx.createRadialGradient(lx,ly,2,lx,ly,r*.62);
+   sg.addColorStop(0,'rgba(22,10,8,'+(.52*q)+')');sg.addColorStop(1,'rgba(22,10,8,0)');
+   ctx.fillStyle=sg;ctx.beginPath();ctx.arc(lx,ly,r*.62,0,tau);ctx.fill();
   }
-  // Billowing crimson & amber fire lobes
-  for(let i=0;i<9;i++){
-   const a=i*tau/9+t*3,lx=Math.cos(a)*r*.52,ly=Math.sin(a)*r*.48;
-   oval(lx,ly,r*.42,r*.42,i%2?'#ef4444cc':'#f97316cc',null);
+  ctx.globalCompositeOperation='lighter';
+  // Volumetric crimson-gold blast core
+  const bg=ctx.createRadialGradient(0,0,2,0,0,r*1.15);
+  bg.addColorStop(0,'rgba(255,255,250,'+(.98*q)+')');
+  bg.addColorStop(.28,'rgba(253,224,71,'+(.88*q)+')');
+  bg.addColorStop(.62,'rgba(234,88,12,'+(.55*q)+')');
+  bg.addColorStop(1,'rgba(185,28,28,0)');
+  ctx.fillStyle=bg;ctx.beginPath();ctx.arc(0,0,r*1.15,0,tau);ctx.fill();
+  // Crisp thin shockwave pressure ring
+  ctx.strokeStyle='rgba(254,240,138,'+(.72*q)+')';ctx.lineWidth=3.5*q;
+  ctx.beginPath();ctx.arc(0,0,r*(.62+out(t)*.65),0,tau);ctx.stroke();
+  // 20 razor-sharp tapered anime ember needles shooting outward
+  for(let i=0;i<20;i++){
+   const a=i*tau/20+rnd(i)*.25,d1=r*(.28+out(t)*.45),d2=r*(.95+.65*rnd(i+5));
+   ctx.fillStyle=i%3===0?'#ffffff':i%2?'#fde047':'#f97316';ctx.globalAlpha=.92*q;
+   ctx.beginPath();
+   ctx.moveTo(Math.cos(a-.05)*d1,Math.sin(a-.05)*d1);
+   ctx.lineTo(Math.cos(a)*d2,Math.sin(a)*d2);
+   ctx.lineTo(Math.cos(a+.05)*d1,Math.sin(a+.05)*d1);
+   ctx.closePath();ctx.fill();
   }
-  oval(0,0,r*.55,r*.55,'#fef08aee',null);
-  oval(0,0,r*.28,r*.28,'#fffffffa',null);
-  // Jagged curling flame spikes
-  for(let i=0;i<12;i++){
-   const a=i*tau/12+t*4,len=r*(1.15+.35*rnd(i+2));
-   path([[Math.cos(a-.14)*r*.4,Math.sin(a-.14)*r*.4],[Math.cos(a)*len,Math.sin(a)*len],[Math.cos(a+.14)*r*.4,Math.sin(a+.14)*r*.4]],i%2?'#facc15':'#dc2626',null);
-  }
+  ctx.restore();
  }else if(f.kind==='flame_pillar'){
   // Shishio 火產靈神: Twisting infernal fire tornado pillar with roaring flame tongues!
   const h=(135+out(t)*155)*k,w=(34+sine(t)*28)*k;
@@ -5203,25 +5389,41 @@ function effect(f){
   ctx.beginPath();for(let x=-280;x<=380;x+=24){const y=Math.sin(x*.04+t*24)*22*q;if(x===-280)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();
   glint(0,0,58*q,'#b3ffcb');
  }else if(f.kind==='toku_boom'){
-  // Classic Tokusatsu Power Rangers billowing fiery-smoke mushroom explosion + emerald-gold sparks!
-  const r=(32+out(t)*114)*k;
-  // Billowing dark smoke cloud outer silhouette
-  for(let i=0;i<8;i++){
-   const a=i*tau/8+t*1.2,lx=Math.cos(a)*r*.74,ly=Math.sin(a)*r*.66-r*.12;
-   oval(lx,ly,r*.46,r*.46,'rgba(30,24,22,.65)',null);
+  // High-impact cinematic Tokusatsu explosion: volumetric flame flash + emerald-gold spark fountain + thin shockwave ring (NO flat circles!)
+  const r=(36+out(t)*128)*k;
+  ctx.save();
+  // Soft feathered dark-smoke plume rising behind
+  for(let i=0;i<5;i++){
+   const a=i*tau/5+.5,lx=Math.cos(a)*r*.48,ly=-r*.16+Math.sin(a)*r*.38-t*26;
+   const sg=ctx.createRadialGradient(lx,ly,4,lx,ly,r*.64);
+   sg.addColorStop(0,'rgba(18,16,20,'+(.58*q)+')');sg.addColorStop(1,'rgba(18,16,20,0)');
+   ctx.fillStyle=sg;ctx.beginPath();ctx.arc(lx,ly,r*.64,0,tau);ctx.fill();
   }
-  // Layered fiery orange/gold billowing explosion plumes
-  for(let i=0;i<9;i++){
-   const a=i*tau/9+t*2.4,lx=Math.cos(a)*r*.52,ly=Math.sin(a)*r*.48-r*.1;
-   oval(lx,ly,r*.42,r*.42,i%2?'#f97316dd':'#ef4444dd',null);
+  ctx.globalCompositeOperation='lighter';
+  // Blinding volumetric core gradient
+  const eg=ctx.createRadialGradient(0,-r*.08,2,0,-r*.08,r*1.2);
+  eg.addColorStop(0,'rgba(255,255,255,'+(.98*q)+')');
+  eg.addColorStop(.24,'rgba(254,240,138,'+(.92*q)+')');
+  eg.addColorStop(.52,'rgba(249,115,22,'+(.62*q)+')');
+  eg.addColorStop(.82,'rgba(16,185,129,'+(.28*q)+')');
+  eg.addColorStop(1,'rgba(16,185,129,0)');
+  ctx.fillStyle=eg;ctx.beginPath();ctx.arc(0,-r*.08,r*1.2,0,tau);ctx.fill();
+  // Crisp expanding shockwave ring + horizontal anime lens flare
+  ctx.strokeStyle='rgba(167,243,208,'+(.75*q)+')';ctx.lineWidth=3.2*q;
+  ctx.beginPath();ctx.arc(0,-r*.08,r*(.55+out(t)*.75),0,tau);ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,'+(.82*q)+')';
+  ctx.beginPath();ctx.moveTo(-r*1.55,-r*.08);ctx.lineTo(0,-r*.08-9*q);ctx.lineTo(r*1.55,-r*.08);ctx.lineTo(0,-r*.08+9*q);ctx.closePath();ctx.fill();
+  // 22 razor-sharp Tokusatsu pyrotechnic spark needles
+  for(let i=0;i<22;i++){
+   const a=i*tau/22+rnd(i)*.22,d1=r*(.22+out(t)*.42),d2=r*(1.05+.62*rnd(i+4));
+   ctx.fillStyle=i%3===0?'#34d399':i%2?'#fde047':'#fb923c';ctx.globalAlpha=.94*q;
+   ctx.beginPath();
+   ctx.moveTo(Math.cos(a-.045)*d1,-r*.08+Math.sin(a-.045)*d1);
+   ctx.lineTo(Math.cos(a)*d2,-r*.08+Math.sin(a)*d2);
+   ctx.lineTo(Math.cos(a+.045)*d1,-r*.08+Math.sin(a+.045)*d1);
+   ctx.closePath();ctx.fill();
   }
-  oval(0,-r*.1,r*.56,r*.56,'#fef08af0',null);
-  oval(0,-r*.1,r*.3,r*.3,'#fffffffa',null);
-  // Iconic Power Rangers jagged spark streaks (emerald + gold + crimson)
-  for(let i=0;i<16;i++){
-   const a=i*tau/16+t*3,len=r*(.95+.55*rnd(i+4));
-   line(Math.cos(a)*r*.35,Math.sin(a)*r*.35,Math.cos(a)*len,Math.sin(a)*len,3.8*q,i%3===0?'#34d399':i%2?'#fde047':'#ff5722');
-  }
+  ctx.restore();
  }else if(f.kind==='zenki_unseal'){
   // Zenki 解封: Shattering Golden Demon Seal + flying broken chain links + demon horn aura!
   const r=(32+out(t)*195)*k;
@@ -5237,36 +5439,41 @@ function effect(f){
   }
   glint(0,-r*.2,58*q,'#fde047');
  }else if(f.kind==='zenki_axe'){
-  // Zenki 黃金斧: COLOSSAL GOLDEN-CRIMSON DOUBLE-BLADED WAR AXE slamming straight into the ground!
+  // Zenki 黃金斧: Sleek dark-crimson metallic war-axe with blazing gold rim-light & shock-rift impact!
   const drop=out(Math.min(1,t*2.4)),s=k*1.12;
-  const ay=lerp(-220*s,-14*s,drop);
-  ctx.save();ctx.translate(0,ay);ctx.rotate(lerp(-.45,.04,drop));
-  // Heavy crimson-wrapped long war-axe shaft
-  ctx.fillStyle='#7f1d1d';ctx.strokeStyle='#111';ctx.lineWidth=2.5;
-  ctx.fillRect(-7*s,-155*s,14*s,165*s);ctx.strokeRect(-7*s,-155*s,14*s,165*s);
-  ctx.fillStyle='#facc15';ctx.fillRect(-10*s,-162*s,20*s,14*s);ctx.strokeRect(-10*s,-162*s,20*s,14*s);
-  // Twin colossal golden-crimson crescent axe blades!
+  const ay=lerp(-230*s,-14*s,drop);
+  ctx.save();ctx.translate(0,ay);ctx.rotate(lerp(-.42,.03,drop));
+  // Dark metallic shaft with gold highlight streak
+  const sg=ctx.createLinearGradient(-8*s,0,8*s,0);
+  sg.addColorStop(0,'#1c0707');sg.addColorStop(.5,'#7f1d1d');sg.addColorStop(1,'#facc15');
+  ctx.fillStyle=sg;ctx.fillRect(-6*s,-160*s,12*s,170*s);
+  // Twin swept metallic crimson-gold crescent blades
   for(const side of [-1,1]){
    ctx.save();ctx.scale(side,1);
-   ctx.fillStyle='#dc2626';ctx.strokeStyle='#facc15';ctx.lineWidth=4*s;
-   ctx.beginPath();ctx.moveTo(8*s,-58*s);ctx.quadraticCurveTo(78*s,-110*s,98*s,-12*s);ctx.quadraticCurveTo(74*s,46*s,8*s,14*s);ctx.closePath();ctx.fill();ctx.stroke();
-   // Blinding white-gold razor edge
-   ctx.strokeStyle='#fffbeb';ctx.lineWidth=3.5*s;
-   ctx.beginPath();ctx.moveTo(78*s,-72*s);ctx.quadraticCurveTo(102*s,-14*s,74*s,30*s);ctx.stroke();
+   const bg=ctx.createLinearGradient(8*s,-90*s,102*s,30*s);
+   bg.addColorStop(0,'#2a0606');bg.addColorStop(.55,'#b91c1c');bg.addColorStop(.86,'#f59e0b');bg.addColorStop(1,'#fffbeb');
+   ctx.fillStyle=bg;
+   ctx.beginPath();ctx.moveTo(7*s,-62*s);ctx.quadraticCurveTo(82*s,-116*s,104*s,-14*s);ctx.quadraticCurveTo(78*s,48*s,7*s,16*s);ctx.closePath();ctx.fill();
+   ctx.globalCompositeOperation='lighter';
+   ctx.strokeStyle='#fde047';ctx.lineWidth=5*s;ctx.globalAlpha=.85*q;
+   ctx.beginPath();ctx.moveTo(64*s,-84*s);ctx.quadraticCurveTo(106*s,-14*s,72*s,34*s);ctx.stroke();
+   ctx.strokeStyle='#ffffff';ctx.lineWidth=2.2*s;ctx.stroke();
    ctx.restore();
   }
-  // Ornate central golden demon-gem socket
-  ctx.fillStyle='#facc15';ctx.strokeStyle='#111';ctx.lineWidth=2.5;
-  ctx.beginPath();ctx.moveTo(0,-42*s);ctx.lineTo(24*s,-16*s);ctx.lineTo(0,12*s);ctx.lineTo(-24*s,-16*s);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.fillStyle='#ef4444';ctx.beginPath();ctx.arc(0,-16*s,9*s,0,tau);ctx.fill();
+  // Radiant demon core gem
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  radialBloom(0,-18*s,38*s,'#fde047','#ef4444');
   ctx.restore();
-  // Earth-shattering crimson flame plumes erupting on impact!
-  if(drop>.7){
-   const r=(30+out(t)*170)*k;
-   for(let i=0;i<7;i++){
-    const rx=(i-3)*28*k,fh=(55+out(t)*85)*k*(1-Math.abs(i-3)*.18);
-    path([[rx-14,4],[rx,-fh],[rx+14,4]],i%2?'#ef4444':'#facc15',null);
+  ctx.restore();
+  if(drop>.68){
+   ctx.save();ctx.globalCompositeOperation='lighter';
+   radialBloom(0,0,125*k*q,'#fde047','#dc2626');
+   for(let i=0;i<10;i++){
+    const a=-Math.PI*(.12+i*.085),len=(95+out(t)*110)*k;
+    ctx.strokeStyle=i%2?'#fde047':'#ef4444';ctx.lineWidth=4*q;
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(a)*len,Math.sin(a)*len);ctx.stroke();
    }
+   ctx.restore();
   }
  }else if(f.kind==='hiko_cloak_burst'){
   // Hiko 白披風爆發: Dramatic billowing tattered white-and-crimson cloak ribbons whipping outward!
@@ -5331,51 +5538,57 @@ function effect(f){
    ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.55*q;
    radialBloom(0,-135*s,165*s,'#34d399','rgba(16,185,129,0)');
    ctx.restore();
-   // 2. Massive Segmented Tail sweeping behind right side with silver drill tip
-   ctx.fillStyle='#065f46';ctx.strokeStyle='#0f172a';ctx.lineWidth=2.5;
-   ctx.beginPath();ctx.moveTo(42*s,-35*s);ctx.quadraticCurveTo(135*s,-65*s,148*s,-145*s);ctx.lineTo(126*s,-152*s);ctx.quadraticCurveTo(106*s,-88*s,34*s,-65*s);ctx.closePath();ctx.fill();ctx.stroke();
-   ctx.fillStyle='#e2e8f0';ctx.beginPath();ctx.moveTo(126*s,-152*s);ctx.lineTo(156*s,-196*s);ctx.lineTo(152*s,-142*s);ctx.closePath();ctx.fill();ctx.stroke();
-   // 3. Heavy Armored Gunmetal & Emerald Torso + Legs
-   ctx.fillStyle='#1f2937';ctx.strokeStyle='#0f172a';ctx.lineWidth=2.8;
-   ctx.beginPath();ctx.moveTo(-66*s,8*s);ctx.lineTo(-56*s,-145*s);ctx.lineTo(56*s,-145*s);ctx.lineTo(66*s,8*s);ctx.closePath();ctx.fill();ctx.stroke();
-   // Emerald side armor plates
-   ctx.fillStyle='#059669';
-   ctx.beginPath();ctx.moveTo(-62*s,-18*s);ctx.lineTo(-54*s,-138*s);ctx.lineTo(-22*s,-132*s);ctx.lineTo(-26*s,-18*s);ctx.closePath();ctx.fill();ctx.stroke();
-   ctx.beginPath();ctx.moveTo(62*s,-18*s);ctx.lineTo(54*s,-138*s);ctx.lineTo(22*s,-132*s);ctx.lineTo(26*s,-18*s);ctx.closePath();ctx.fill();ctx.stroke();
-   // Iconic GOLD CHEST SHIELD with glowing RED/GOLD DRAGON CORE!
-   ctx.fillStyle='#eab308';ctx.strokeStyle='#111827';ctx.lineWidth=2.8;
+   // 2. Dramatic anime rising speedlines behind the towering Dragonzord!
+   ctx.save();ctx.globalCompositeOperation='lighter';
+   for(let i=-4;i<=4;i++){
+    ctx.strokeStyle=i%2?'#34d399':'#fde047';ctx.lineWidth=(i===0?4:2)*q;ctx.globalAlpha=.45*q;
+    ctx.beginPath();ctx.moveTo(i*32*s,10*s);ctx.lineTo(i*28*s,-275*s);ctx.stroke();
+   }
+   ctx.restore();
+   // 3. Dark-steel metallic silhouette with glowing EMERALD-GOLD RIM LIGHT (no cartoonish black blocks!)
+   const bodyG=ctx.createLinearGradient(0,-230*s,0,10*s);
+   bodyG.addColorStop(0,'#064e3b');bodyG.addColorStop(.45,'#0b1f1c');bodyG.addColorStop(1,'#040b0e');
+   const goldG=ctx.createLinearGradient(-44*s,-150*s,44*s,-50*s);
+   goldG.addColorStop(0,'#92400e');goldG.addColorStop(.45,'#facc15');goldG.addColorStop(.75,'#fef08a');goldG.addColorStop(1,'#b45309');
+   // Sweeping mechanical tail & glowing drill tip behind right
+   ctx.fillStyle=bodyG;ctx.strokeStyle='#34d399';ctx.lineWidth=2.4*q;
+   ctx.beginPath();ctx.moveTo(42*s,-35*s);ctx.quadraticCurveTo(138*s,-68*s,152*s,-148*s);ctx.lineTo(128*s,-156*s);ctx.quadraticCurveTo(108*s,-90*s,34*s,-65*s);ctx.closePath();ctx.fill();ctx.stroke();
+   ctx.fillStyle='#f8fafc';ctx.beginPath();ctx.moveTo(128*s,-156*s);ctx.lineTo(162*s,-204*s);ctx.lineTo(154*s,-144*s);ctx.closePath();ctx.fill();
+   // Heavy dark-metallic torso + glowing emerald rim
+   ctx.fillStyle=bodyG;ctx.strokeStyle='#34d399';ctx.lineWidth=2.6*q;
+   ctx.beginPath();ctx.moveTo(-66*s,8*s);ctx.lineTo(-58*s,-145*s);ctx.lineTo(58*s,-145*s);ctx.lineTo(66*s,8*s);ctx.closePath();ctx.fill();ctx.stroke();
+   // Metallic Gold Chest Shield + radiant crimson-white reactor core
+   ctx.fillStyle=goldG;ctx.strokeStyle='#fef08a';ctx.lineWidth=2*q;
    ctx.beginPath();ctx.moveTo(0,-148*s);ctx.lineTo(44*s,-124*s);ctx.lineTo(32*s,-62*s);ctx.lineTo(0,-48*s);ctx.lineTo(-32*s,-62*s);ctx.lineTo(-44*s,-124*s);ctx.closePath();ctx.fill();ctx.stroke();
-   ctx.fillStyle='#dc2626';ctx.beginPath();ctx.moveTo(0,-124*s);ctx.lineTo(16*s,-98*s);ctx.lineTo(0,-72*s);ctx.lineTo(-16*s,-98*s);ctx.closePath();ctx.fill();ctx.stroke();
-   ctx.fillStyle='#fef08a';ctx.beginPath();ctx.arc(0,-98*s,6*s,0,tau);ctx.fill();
-   // 4. Broad Armored Shoulders + Raised Clawed Mecha Arms (Missile Fingers!)
+   ctx.save();ctx.globalCompositeOperation='lighter';radialBloom(0,-98*s,34*s,'#ffffff','#ef4444');ctx.restore();
+   // Broad dark-mecha shoulders & raised missile-claw arms with emerald rim light
    for(const side of [-1,1]){
     ctx.save();ctx.scale(side,1);
-    ctx.fillStyle='#047857';ctx.strokeStyle='#0f172a';ctx.lineWidth=2.6;
-    ctx.beginPath();ctx.moveTo(46*s,-142*s);ctx.lineTo(94*s,-152*s);ctx.lineTo(106*s,-116*s);ctx.lineTo(52*s,-108*s);ctx.closePath();ctx.fill();ctx.stroke();
-    ctx.fillStyle='#facc15';ctx.fillRect(54*s,-144*s,34*s,10*s);
-    // Forearm & 3 silver missile-claw fingers
-    ctx.fillStyle='#374151';ctx.beginPath();ctx.moveTo(80*s,-116*s);ctx.lineTo(116*s,-86*s);ctx.lineTo(94*s,-66*s);ctx.lineTo(62*s,-96*s);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle=bodyG;ctx.strokeStyle='#34d399';ctx.lineWidth=2.2*q;
+    ctx.beginPath();ctx.moveTo(46*s,-142*s);ctx.lineTo(96*s,-154*s);ctx.lineTo(108*s,-116*s);ctx.lineTo(52*s,-108*s);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle=goldG;ctx.fillRect(54*s,-144*s,34*s,8*s);
+    ctx.fillStyle='#111827';ctx.beginPath();ctx.moveTo(80*s,-116*s);ctx.lineTo(118*s,-86*s);ctx.lineTo(94*s,-66*s);ctx.lineTo(62*s,-96*s);ctx.closePath();ctx.fill();ctx.stroke();
     ctx.fillStyle='#e2e8f0';
-    for(let cl=0;cl<3;cl++){
-     ctx.beginPath();ctx.moveTo((96+cl*9)*s,-78*s);ctx.lineTo((114+cl*8)*s,-56*s);ctx.lineTo((102+cl*8)*s,-64*s);ctx.closePath();ctx.fill();ctx.stroke();
-    }
+    for(let cl=0;cl<3;cl++){ctx.beginPath();ctx.moveTo((96+cl*9)*s,-78*s);ctx.lineTo((116+cl*8)*s,-54*s);ctx.lineTo((102+cl*8)*s,-64*s);ctx.closePath();ctx.fill();}
     ctx.restore();
    }
-   // 5. Iconic DRAGONZORD HEAD (Horned Gold Crest, Crimson Visor Eyes, Roaring Jaw & Emerald Beam!)
-   ctx.fillStyle='#059669';ctx.strokeStyle='#0f172a';ctx.lineWidth=2.8;
-   // Upper cranium & mechanical snout
-   ctx.beginPath();ctx.moveTo(-42*s,-146*s);ctx.lineTo(-46*s,-196*s);ctx.lineTo(-16*s,-224*s);ctx.lineTo(16*s,-224*s);ctx.lineTo(46*s,-196*s);ctx.lineTo(42*s,-146*s);ctx.closePath();ctx.fill();ctx.stroke();
-   // Iconic GOLD V-CREST HORNS!
-   ctx.fillStyle='#facc15';ctx.strokeStyle='#111827';ctx.lineWidth=2.4;
-   ctx.beginPath();ctx.moveTo(0,-206*s);ctx.lineTo(-56*s,-252*s);ctx.lineTo(-22*s,-218*s);ctx.lineTo(0,-244*s);ctx.lineTo(22*s,-218*s);ctx.lineTo(56*s,-252*s);ctx.closePath();ctx.fill();ctx.stroke();
-   // Glowing CRIMSON VISOR EYES!
-   ctx.fillStyle='#ef4444';ctx.strokeStyle='#fef08a';ctx.lineWidth=1.8;
-   ctx.beginPath();ctx.moveTo(-34*s,-194*s);ctx.lineTo(-8*s,-186*s);ctx.lineTo(-14*s,-176*s);ctx.lineTo(-32*s,-182*s);ctx.closePath();ctx.fill();ctx.stroke();
-   ctx.beginPath();ctx.moveTo(34*s,-194*s);ctx.lineTo(8*s,-186*s);ctx.lineTo(14*s,-176*s);ctx.lineTo(32*s,-182*s);ctx.closePath();ctx.fill();ctx.stroke();
-   // Open Roaring Mechanical Jaw with silver teeth + blinding emerald-gold breath!
-   ctx.fillStyle='#064e3b';ctx.strokeStyle='#0f172a';ctx.lineWidth=2.4;
+   // Iconic DRAGONZORD HEAD (dark metallic silhouette + blazing gold V-crest + crimson lens-flare eyes!)
+   ctx.fillStyle=bodyG;ctx.strokeStyle='#34d399';ctx.lineWidth=2.4*q;
+   ctx.beginPath();ctx.moveTo(-42*s,-146*s);ctx.lineTo(-46*s,-198*s);ctx.lineTo(-16*s,-226*s);ctx.lineTo(16*s,-226*s);ctx.lineTo(46*s,-198*s);ctx.lineTo(42*s,-146*s);ctx.closePath();ctx.fill();ctx.stroke();
+   ctx.fillStyle=goldG;ctx.strokeStyle='#fef08a';ctx.lineWidth=2*q;
+   ctx.beginPath();ctx.moveTo(0,-206*s);ctx.lineTo(-58*s,-256*s);ctx.lineTo(-22*s,-218*s);ctx.lineTo(0,-246*s);ctx.lineTo(22*s,-218*s);ctx.lineTo(58*s,-256*s);ctx.closePath();ctx.fill();ctx.stroke();
+   // Blazing Crimson Visor Eyes + Anime Horizontal Lens-Flare Streak!
+   ctx.save();ctx.globalCompositeOperation='lighter';
+   ctx.fillStyle='#ff2a2a';
+   ctx.beginPath();ctx.moveTo(-34*s,-194*s);ctx.lineTo(-8*s,-186*s);ctx.lineTo(-14*s,-176*s);ctx.lineTo(-32*s,-182*s);ctx.closePath();ctx.fill();
+   ctx.beginPath();ctx.moveTo(34*s,-194*s);ctx.lineTo(8*s,-186*s);ctx.lineTo(14*s,-176*s);ctx.lineTo(32*s,-182*s);ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(255,200,200,.85)';
+   ctx.fillRect(-72*s,-187*s,144*s,2.5*s);
+   ctx.restore();
+   // Open Roaring Jaw with glowing teeth
+   ctx.fillStyle='#020d0a';ctx.strokeStyle='#34d399';ctx.lineWidth=1.8*q;
    ctx.beginPath();ctx.moveTo(-30*s,-168*s);ctx.lineTo(30*s,-168*s);ctx.lineTo(22*s,-142*s);ctx.lineTo(-22*s,-142*s);ctx.closePath();ctx.fill();ctx.stroke();
-   ctx.fillStyle='#ffffff';
+   ctx.fillStyle='#ecfdf5';
    for(let th=-2;th<=2;th++){ctx.beginPath();ctx.moveTo(th*9*s-4*s,-168*s);ctx.lineTo(th*9*s,-158*s);ctx.lineTo(th*9*s+4*s,-168*s);ctx.closePath();ctx.fill();}
    // Blinding emerald-gold roar blast pouring from mouth & chest!
    ctx.save();ctx.globalCompositeOperation='lighter';
@@ -6235,11 +6448,33 @@ function render(){
   const zs=scale*(1+camZoom);ctx.scale(zs,zs);ctx.translate(-cam,0);
   artMotion(false);
   for(const pk of pickups){
-   const bob=Math.sin(time*6+pk.x)*4;
-   ctx.save();ctx.translate(pk.x,-14+bob);
+   const bob=Math.sin(time*6+pk.x)*4,py=pk.y||0;
+   ctx.save();ctx.translate(pk.x,py-14+bob);
+   ctx.save();ctx.globalCompositeOperation='lighter';radialBloom(0,12,18,pk.kind==='hp'?'#4ade80':pk.kind==='bomb'?'#f97316':pk.kind==='bat'?'#facc15':'#38bdf8','rgba(0,0,0,0)');ctx.restore();
    if(pk.kind==='hp'){
-    ctx.fillStyle='#f8fafc';ctx.strokeStyle='#111';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(11,8);ctx.lineTo(-11,8);ctx.closePath();ctx.fill();ctx.stroke();
+    // Riceball (飯糰)
+    ctx.fillStyle='#f8fafc';ctx.strokeStyle='#111';ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(11,8);ctx.lineTo(-11,8);ctx.closePath();ctx.fill();ctx.stroke();
     ctx.fillStyle='#1e293b';ctx.fillRect(-5,1,10,7);
+   }else if(pk.kind==='sake'){
+    // Sake Flask (精力清酒)
+    ctx.fillStyle='#e0f2fe';ctx.strokeStyle='#0284c7';ctx.lineWidth=1.8;
+    ctx.beginPath();ctx.ellipse(0,2,8,10,0,0,tau);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#38bdf8';ctx.fillRect(-4,-12,8,5);
+   }else if(pk.kind==='bat'){
+    // Heavy Iron Bat / Club (鐵棒)
+    ctx.rotate(-.65);ctx.fillStyle='#facc15';ctx.strokeStyle='#111';ctx.lineWidth=1.8;
+    ctx.beginPath();ctx.moveTo(-16,-2);ctx.lineTo(14,-5);ctx.lineTo(16,5);ctx.lineTo(-16,2);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle='#78350f';ctx.fillRect(-16,-2.5,9,5);
+   }else if(pk.kind==='shuriken'){
+    // Steel 4-point Shuriken (手裏劍)
+    ctx.rotate(time*4);ctx.fillStyle='#e2e8f0';ctx.strokeStyle='#0f172a';ctx.lineWidth=1.6;
+    ctx.beginPath();
+    for(let k=0;k<8;k++){const a=k*Math.PI/4,r=k%2?4:13;if(k===0)ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r);else ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}
+    ctx.closePath();ctx.fill();ctx.stroke();
+   }else if(pk.kind==='bomb'){
+    // Lit Gunpowder Bomb (火藥彈)
+    ctx.fillStyle='#1e293b';ctx.strokeStyle='#f97316';ctx.lineWidth=1.8;ctx.beginPath();ctx.arc(0,0,10,0,tau);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#fde047';ctx.beginPath();ctx.arc(8,-9,3.5,0,tau);ctx.fill();
    }else{
     ctx.fillStyle='#38bdf8';ctx.strokeStyle='#e0f2fe';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.fill();ctx.stroke();
    }
@@ -6253,7 +6488,10 @@ function render(){
    drawEnemyStatuses(o);
    if(o.isBoss&&o.broken>0){
     ctx.save();ctx.fillStyle='#facc15';ctx.strokeStyle='#111';ctx.lineWidth=1.4;
-    for(let i=0;i<3;i++){const ang=time*7+i*Math.PI*2/3;ctx.beginPath();ctx.arc(o.x+Math.cos(ang)*18,-o.z-102+Math.sin(ang)*5,3.6,0,Math.PI*2);ctx.fill();ctx.stroke()}
+    for(let i=0;i<3;i++){const ang=time*7+i*Math.PI*2/3;ctx.beginPath();ctx.arc(o.x+Math.cos(ang)*18,(o.y||0)-o.z-102+Math.sin(ang)*5,3.6,0,Math.PI*2);ctx.fill();ctx.stroke()}
+    const pulse=1+.1*Math.sin(time*14);
+    ctx.translate(o.x,(o.y||0)-o.z-122);ctx.scale(pulse,pulse);
+    txt('⚡ 靠近斬擊・一閃處決！',0,0,13,'center','#fef08a',3.2,'#7c2d12');
     ctx.restore();
    }else if(o.isBoss&&o.skill&&o.skill.t<o.skill.dur*.52){
     const pr=o.skill.t/(o.skill.dur*.52),rc=o.awakened?'#ef4444':'#facc15';
@@ -6265,7 +6503,7 @@ function render(){
   if(cut?.target)fighter(cut.target);
   if((pvpMode||coopMode)&&P2){
    if(P2.awakened)drawAwakeAura(P2,P2.pvpChar,'back');
-   ctx.save();if(P2.inv>0)ctx.globalAlpha=(Math.floor(time*24)%2===0)?.48:.9;fighter(P2,false);ctx.restore();
+   ctx.save();if((P2.stealth||0)>0)ctx.globalAlpha=.32;else if(P2.inv>0&&P2.hurt>0)ctx.globalAlpha=(Math.floor(time*24)%2===0)?.48:.9;fighter(P2,false);ctx.restore();
    if(P2.awakened)drawAwakeAura(P2,P2.pvpChar,'front');
    ctx.save();ctx.font='900 12px sans-serif';ctx.textAlign='center';
    const p2y=(P2.y||0)-P2.z-108,p1y=(P.y||0)-P.z-108;
@@ -6331,6 +6569,41 @@ function render(){
    const vg=ctx.createRadialGradient(W*.5,H*.5,Math.min(W,H)*.25,W*.5,H*.5,Math.max(W,H)*.72);
    vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,skillFlash.col||'#fde047');
    ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);ctx.restore();
+  }
+  if(impactFrameT>0&&!reduced){
+   // High-contrast 2-frame Japanese anime Impact Frame (黑白張力衝擊幀 + 集中線)!
+   ctx.save();
+   const phase=impactFrameT>.036;
+   ctx.fillStyle=phase?'rgba(8,8,12,.72)':'rgba(255,255,255,.52)';
+   ctx.fillRect(0,0,W,H);
+   const cx=W*.5,cy=H*.48,maxR=Math.hypot(W,H)*.65;
+   ctx.fillStyle=phase?'#ffffff':'#0a0a0e';
+   for(let i=0;i<26;i++){
+    const a=(i/26)*tau+(phase?.04:.18),inR=maxR*(.24+(i%3)*.08);
+    ctx.beginPath();
+    ctx.moveTo(cx+Math.cos(a)*inR,cy+Math.sin(a)*inR);
+    ctx.lineTo(cx+Math.cos(a-.022)*maxR,cy+Math.sin(a-.022)*maxR);
+    ctx.lineTo(cx+Math.cos(a+.022)*maxR,cy+Math.sin(a+.022)*maxR);
+    ctx.closePath();ctx.fill();
+   }
+   // Razor diagonal flash cut across screen
+   ctx.strokeStyle=phase?'#ffffff':'#000000';ctx.lineWidth=phase?7:4;ctx.globalAlpha=.92;
+   ctx.beginPath();ctx.moveTo(0,H*.72);ctx.lineTo(W,H*.22);ctx.stroke();
+   ctx.restore();
+  }
+  const stTier=getStyleTier();
+  if(stTier&&mode==='play'){
+   ctx.save();
+   const bx=W-58,by=Math.min(118,H*.24),popSc=1+stylePopT*.85;
+   ctx.translate(bx,by);ctx.scale(popSc,popSc);ctx.rotate(-.06);
+   ctx.save();ctx.globalCompositeOperation='lighter';radialBloom(0,0,46,stTier.col,'rgba(0,0,0,0)');ctx.restore();
+   txt(stTier.r,0,6,34,'center',stTier.col,5,'#09090b');
+   txt(stTier.sub+' ×'+stTier.mul.toFixed(1),0,24,11,'center','#ffffff',2.6,'#09090b');
+   // Decay progress bar
+   const nextT=STYLE_TIERS.find(x=>x.min>stTier.min),pct=nextT?clamp((stylePts-stTier.min)/(nextT.min-stTier.min),0,1):1;
+   ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(-30,30,60,5);
+   ctx.fillStyle=stTier.col;ctx.fillRect(-30,30,60*pct,5);
+   ctx.restore();
   }
   flurry(false,true)
  }
@@ -6803,7 +7076,7 @@ function pvpBindConn(conn,role,myHero){
   }else if(d.t==='cover'&&coopMode){
    coopFinish(!!d.win);
   }else if(d.t==='cst'&&coopMode&&pvpRole==='guest'){
-   const af=(f,a,isMe)=>{if(!f||!a)return;f._tx=a[0];f._tz=a[1];f._ty=a[13]||0;if(!isMe||!(held.left||held.right))f.dir=a[2];f.hp=a[3];f.ki=a[4];f.guard=a[5];f.stun=a[6];f.atk=a[7];f.chain=a[8];f.awakened=!!a[9];if(!isMe||!(held.left||held.right||held.up||held.down))f.walk=a[10];f.downed=!!a[11];f.cool=a[12]||{}};
+   const af=(f,a,isMe)=>{if(!f||!a)return;f._tx=a[0];f._tz=a[1];f._ty=a[13]||0;if(!isMe||!(held.left||held.right))f.dir=a[2];f.hp=a[3];f.ki=a[4];f.guard=a[5];f.stun=a[6];f.atk=a[7];f.chain=a[8];f.awakened=!!a[9];if(!isMe||!(held.left||held.right||held.up||held.down))f.walk=a[10];f.downed=!!a[11];f.cool=a[12]||{};f.inv=a[14]||0;f.hurt=a[15]||0;f.stealth=a[16]||0;if(a[17])f.kind=a[17];if(a[18])f.atkMax=a[18];};
    af(P,d.p1,false);af(P2,d.p2,true);lf2Zone=d.z||0;lf2Go=!!d.go;score=d.sc||0;
    const prevById=new Map(enemies.map(e=>[e.id,e]));
    enemies=(d.en||[]).map((a,i)=>{
@@ -6840,7 +7113,7 @@ function startCoopStage(role,h1,h2,wIdx=0){
  pvpRole=role;pvpP1Hero=h1;pvpP2Hero=h2;
  heroChar=role==='host'?h1:h2;
  wave=wIdx;worldW=3400;lf2Zone=0;lf2Go=false;score=0;combo=comboT=0;
- enemies=[];pickups=[];popups=[];fx=[];slowMo=0;camZoom=0;
+ enemies=[];pickups=[];popups=[];fx=[];projs=[];hazards=[];clones=[];lf2Sparks=[];afterimages=[];skillFlash=null;impactFrameT=0;slowMo=0;camZoom=0;
  P=pvpMakeFighter(180,1,h1);P.downed=false;
  P2=pvpMakeFighter(250,1,h2);P2.downed=false;
  time=0;mode='play';modal.hidden=true;app.className='lf2';
@@ -6869,7 +7142,7 @@ function coopHitEnemies(f,dmg,reach,launch,push,isArt,isUlt){
      if(e.guard<=0&&!e.broken){e.broken=2.0;e.wind=0;e.skill=null;pvpPushPop('頭目破防!',e.x,e.z+100,'#facc15',true);sound('shatter')}
     }
    }
-   if(e.hp<=0){e.dead=true;e.fall=.01;score+=e.isBoss?600:90;if(!e.isBoss&&Math.random()<.28)pickups.push({x:e.x,kind:Math.random()<.5?'hp':'ki',t:14})}
+   if(e.hp<=0){e.dead=true;e.fall=.01;score+=e.isBoss?600:90;if(!e.isBoss&&Math.random()<.34){const pool=['hp','sake','bat','shuriken','bomb'];pickups.push({x:e.x,y:e.y||0,kind:pool[Math.floor(Math.random()*pool.length)],t:16})}}
    if(!isUlt)f.ki=clamp(f.ki+9,0,100);
    pvpPushFx('hit',e.x,e.z+54,f.dir,.3,isUlt?1.4:1);
    pvpPushPop('-'+n,e.x,e.z+72,isUlt?'#facc15':isArt?'#fb923c':'#fff',isArt||isUlt);
@@ -6907,8 +7180,25 @@ function coopDoAction(f,a,fHeld){
   f.atk=.34;f.atkMax=.34;f.kind=a;f.hitDone=true;f.inv=.28;f.skillGcd=m.cd?.55:0;
   if(m.cd){castLf2UniqueSkill(f,a);if(pvpRole==='host'&&pvpNetSk.length<6)pvpNetSk.push([f===P?1:2,a]);return}
   else{
+   const ally=(f===P)?P2:P;
+   // Dual-Hero Co-op Combo Ultimate when both heroes are near & full Ki!
+   if(ally&&!ally.downed&&ally.ki>=100&&Math.abs(f.x-ally.x)<220){
+    ally.ki=0;f.inv=1.0;ally.inv=1.0;slowMo=.26;camZoom=.13;impactFrameT=.092;shake=22;
+    const mx=(f.x+ally.x)*.5;
+    pvpPushFx('rift',mx,58,f.dir,1.0,1.8);pvpPushFx('toku_boom',mx,52,f.dir,.95,1.8);
+    pvpPushFx('lightning_bolt',mx-65,0,f.dir,.9,1.5);pvpPushFx('lightning_bolt',mx+65,0,f.dir,.9,1.5);
+    pvpPushFx('quake',mx,0,f.dir,.8,1.7);
+    pvpPushPop('⚡ 雙人合體奧義！！',mx,116,'#fde047',true);
+    for(const e of enemies){
+     if(e.dead)continue;
+     e.hp=Math.max(0,e.hp-95);e.hit=.5;e.knock=f.dir*280;e.vz=340;e.z=Math.max(1,e.z);
+     if(e.hp<=0){e.dead=true;e.fall=.01;score+=e.isBoss?800:120;}
+     pvpPushPop('-95',e.x,e.z+78,'#fde047',true);
+    }
+    sound('ult',1.2);sound('boom');return;
+   }
    // Non-blocking Co-op Battlefield Ultimate!
-   f.inv=.65;slowMo=.16;camZoom=.075;
+   f.inv=.65;slowMo=.16;camZoom=.075;impactFrameT=.072;
    pvpPushFx('rift',f.x+f.dir*90,56,f.dir,.85,1.4);pvpPushFx('quake',f.x+f.dir*90,0,f.dir,.7,1.4);
    pvpPushPop((HERO_KITS[cid]?.moves[a]||moves[a].name)+'!',f.x,f.z+96,'#facc15',true);
    coopHitEnemies(f,a==='sky'?52:44,310,320,200,true,true);
@@ -7033,12 +7323,18 @@ function coopUpdate(dt){
   pvpSyncT+=dt;
   if(pvpSyncT>=.033&&pvpConn?.open){
    pvpSyncT=0;
-   const pf=f=>[Math.round(f.x),Math.round(f.z),f.dir,Math.round(f.hp),Math.round(f.ki),Math.round(f.guard),+(f.stun.toFixed(2)),+(f.atk.toFixed(2)),f.chain,f.awakened?1:0,+(f.walk.toFixed(1)),f.downed?1:0,f.cool,Math.round(f.y||0)];
+   const pf=f=>[Math.round(f.x),Math.round(f.z),f.dir,Math.round(f.hp),Math.round(f.ki),Math.round(f.guard),+(f.stun.toFixed(2)),+(f.atk.toFixed(2)),f.chain,f.awakened?1:0,+(f.walk.toFixed(1)),f.downed?1:0,f.cool,Math.round(f.y||0),+((f.inv||0).toFixed(2)),+((f.hurt||0).toFixed(2)),+((f.stealth||0).toFixed(2)),f.kind||'slash',+((f.atkMax||.26).toFixed(2))];
    const pe=enemies.map((e,idx)=>[Math.round(e.x),Math.round(e.z),e.dir,Math.round(e.hp),e.max,e.isBoss?1:0,e.bossId,e.type,e.awakened?1:0,e.dead?1:0,+(e.fall.toFixed(2)),+(e.wind.toFixed(2)),+(e.walk.toFixed(1)),Math.round(e.y||0),e.id||(idx+1)]);
    pvpConn.send({t:'cst',p1:pf(P),p2:pf(P2),en:pe,z:lf2Zone,go:lf2Go?1:0,sc:score,fx:pvpNetFx,pop:pvpNetPop,sk:pvpNetSk});
    pvpNetFx=[];pvpNetPop=[];pvpNetSk=[];
   }
  }else{
+  // Smooth 60FPS timer decay on Guest so neither 1P nor 2P ever sticks in inv/hurt/atk/stealth
+  for(const f of [P,P2]){
+   if(!f)continue;
+   f.inv=Math.max(0,(f.inv||0)-dt);f.hurt=Math.max(0,(f.hurt||0)-dt);
+   f.atk=Math.max(0,(f.atk||0)-dt);f.stun=Math.max(0,(f.stun||0)-dt);
+  }
   // Smooth 60FPS interpolation for 1P & all enemies
   if(P._tx!==undefined){P.x=lerp(P.x,P._tx,Math.min(1,dt*20));P.z=lerp(P.z,P._tz,Math.min(1,dt*20));if(P._ty!==undefined)P.y=lerp(P.y||0,P._ty,Math.min(1,dt*20))}
   for(const e of enemies){
