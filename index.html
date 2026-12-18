@@ -279,6 +279,23 @@ canvas{width:100%;height:100%;display:block}
 .mv-desc{font-size:11px;color:#d6c3a5;margin-top:2px}
 .mv-key{font:700 11px system-ui;color:#fff7e2;background:#443426;border:1px solid #c9a36a80;padding:4px 8px;border-radius:7px;white-space:nowrap}
 .mv-tip{font-size:11px;color:#93c5fd;background:#172230;border:1px solid #38bdf844;border-radius:8px;padding:7px 10px;text-align:left;line-height:1.45;margin-bottom:8px}
+
+#voiceBtn.voice-on{background:rgba(22,163,74,.92)!important;border-color:#86efac!important;color:#fff!important;box-shadow:0 0 12px rgba(74,222,128,.65)}
+#voiceBtn.voice-muted{background:rgba(185,28,28,.88)!important;border-color:#fca5a5!important;color:#fff!important}
+#chatFeed{position:absolute;left:10px;bottom:10px;width:min(280px,62vw);max-height:112px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;pointer-events:none;z-index:18;font:600 12px/1.35 system-ui,-apple-system,sans-serif}
+.chat-line{background:rgba(10,12,18,.68);color:#f8fafc;padding:3px 8px;border-radius:7px;border-left:3px solid #facc15;text-shadow:0 1px 2px #000;backdrop-filter:blur(3px);word-break:break-word;transition:opacity .4s}
+.chat-line.p2{border-left-color:#38bdf8}
+.chat-line.sys{border-left-color:#4ade80;color:#bbf7d0;font-size:11px}
+#chatBar{position:absolute;left:10px;bottom:10px;width:min(340px,calc(100% - 20px));background:rgba(12,15,24,.92);border:1.5px solid rgba(250,204,21,.55);border-radius:12px;padding:7px;z-index:35;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px rgba(0,0,0,.6);backdrop-filter:blur(6px)}
+#chatBar[hidden]{display:none!important}
+#chatQuick{display:flex;gap:5px;flex-wrap:wrap}
+#chatQuick button{flex:1 1 auto;min-width:58px;padding:4px 7px;border-radius:7px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fef08a;font:700 11px system-ui,sans-serif;cursor:pointer}
+#chatQuick button:active{background:rgba(250,204,21,.3)}
+#chatRow{display:flex;gap:5px;align-items:center}
+#chatInput{flex:1;min-width:0;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.55);color:#fff;font:600 13px system-ui,sans-serif;outline:none}
+#chatInput:focus{border-color:#facc15}
+#chatSendBtn{padding:7px 12px;border-radius:8px;border:none;background:#eab308;color:#111;font:800 12px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+#chatCloseBtn{padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#e2e8f0;font:700 12px system-ui,sans-serif;cursor:pointer}
 </style>
 </head>
 <body>
@@ -293,6 +310,8 @@ canvas{width:100%;height:100%;display:block}
 <div id="readout"><div id="chapter">神谷道場</div><div id="pts">000000</div></div>
 </header>
 <div id="tools">
+<button class="ico" id="chatToggleBtn" aria-label="開啟聊天" title="聊天 (Enter)">💬</button>
+<button class="ico" id="voiceBtn" aria-label="語音通話" title="開啟／靜音麥克風語音" hidden>🎙</button>
 <button class="ico" id="movesBtn" aria-label="招式表" title="招式表">招式表</button>
 <button class="ico" id="sound" aria-label="關閉音效" title="音效 M"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path class="on" d="M16 8Q20 12 16 16M19 5Q26 12 19 19"/><path class="off" d="M16 9L22 15M22 9L16 15"/></svg></button>
 <button class="ico" id="full" aria-label="切換全螢幕" title="全螢幕 F"><svg viewBox="0 0 24 24"><path d="M3 9V4H9M15 4H21V9M21 15V20H15M9 20H3V15"/></svg></button>
@@ -300,6 +319,21 @@ canvas{width:100%;height:100%;display:block}
 </div>
 <div id="stage">
 <canvas id="c" aria-label="浪客劍心・逆刃一閃。橫向劍鬥遊戲，按暫停可查看操作方式。"></canvas>
+<div id="chatFeed" aria-live="polite"></div>
+<div id="chatBar" hidden>
+ <div id="chatQuick">
+  <button type="button" data-q="救我！">🆘 救我！</button>
+  <button type="button" data-q="放大招！">⚡ 放大招！</button>
+  <button type="button" data-q="合體技！">🔥 合體技！</button>
+  <button type="button" data-q="等一下！">✋ 等一下！</button>
+ </div>
+ <div id="chatRow">
+  <input id="chatInput" type="text" maxlength="48" autocomplete="off" placeholder="打字聊天（Enter 送出）...">
+  <button type="button" id="chatSendBtn">送出</button>
+  <button type="button" id="chatCloseBtn" aria-label="關閉聊天">✕</button>
+ </div>
+</div>
+<audio id="voiceAudio" autoplay playsinline hidden></audio>
 <div id="bossHud" hidden>
 <div class="boss-top"><span id="bossName"></span><span id="bossTag"></span></div>
 <div class="boss-bar"><i id="bossHp"></i></div>
@@ -424,15 +458,26 @@ const ROGUE_CARDS=[
 function spawnEndlessWave(wn){
  enemies=[];lf2Go=false;lf2Zone=3;
  const cnt=Math.min(9,3+wn);
- const types=['ronin','ninja','demon','slayer','putty','hyoui'];
+ const types=['ronin','ninja','archer','spearman','bomber','demon','slayer','putty','hyoui'];
  const wBase=waves[(wn-1)%waves.length];
  for(let i=0;i<cnt;i++){
-  const side=i%2?1:-1,ex=clamp(P.x+side*(210+i*58),60,worldW-60);
+  const side=(i===0)?1:(i===1)?-1:(Math.random()<.5?1:-1);
+  const ex=clamp(P.x+side*(180+Math.random()*320),48,worldW-48);
   const e=foe(i,ex,false);
-  e.type=types[(wn+i)%types.length];
-  e.y=clamp((i%3-1)*30,-48,44);
+  e.type=(i===0)?'archer':(i===1)?(wn%2?'spearman':'bomber'):types[Math.floor(Math.random()*types.length)];
+  e.y=Math.round(-48+Math.random()*94);
+  if(e.type==='ninja'&&Math.random()<.5){e.z=100+Math.random()*60;e.vz=40;}
   e.hp=Math.round((56+wn*16)*(1+(wn>5?.18:0)));e.max=e.hp;
+  assignEnemyAI(e,side);
   enemies.push(e);
+ }
+ if(wn>=2&&wn%3!==0){
+  const cx=clamp(P.x+(Math.random()<.5?280:-280),80,worldW-80);
+  const cap=foe(98,cx,false);cap.type='captain';cap.y=0;cap.capCycle=0;
+  cap.hp=Math.round((135+wn*28)*(1+(wn>5?.15:0)));cap.max=cap.hp;
+  assignEnemyAI(cap,cx>P.x?1:-1);cap.aiRole='captain';
+  enemies.push(cap);
+  addPop('⚔️ 兵團隊長率軍壓境！',cx,114,'#fde047',true);
  }
  if(wn%3===0){
   const bWave=waves[Math.floor(wn/3-1)%waves.length];
@@ -535,7 +580,7 @@ const HERO_KITS={
   stepLabel:'解封',stepWord:'鬼',
   moves:{upper:'鬼爪・昇撃',dive:'金剛・落斧',spin:'紅蓮・旋爪',dual:'鬼神・連牙',ult:'霸鬼・裂地拳',sky:'解封・紅蓮金剛斧'}},
  hiko:{name:'比古清十郎・十三代',short:'比古',school:'飛天御劍流・宗師',accent:'#c4281c',trail:'#ffd25e',speed:172,dashSpd:640,
-  stepLabel:'宗師',stepWord:'天',
+  stepLabel:'拔刀',stepWord:'閃',
   moves:{upper:'披風・龍翔閃',dive:'重裝・龍槌閃',spin:'飛天・雙龍閃',dual:'師門・龍巢閃',ult:'真・九頭龍閃',sky:'卸披風・真天翔龍閃'}}
 };
 const waves=[
@@ -601,7 +646,7 @@ const waves=[
    lines:[['boss','嘿嘿，敢打擾本大爺睡覺？別看我現在小小隻的！'],['hero','好強的妖氣……竟然被封印在孩童般的身軀裡？'],['boss','等我解開金剛角的封印，就讓你見識真正的鬼神・前鬼！']]}},
  {title:'飛天・師父的考驗',caption:'比叡山・陶藝山林',act:'終',bg:6,minions:0,minionType:'ronin',minionHp:55,
   boss:{id:'hiko',name:'比古清十郎・十三代',short:'比古',tag:'飛天御劍流・宗師',hp:320,
-   ult1:'真・九頭龍閃',ult:'卸披風・真天翔龍閃',ultWord1:'九',ultWord:'天',accent:'#c4281c',
+   ult1:'真・九頭龍閃',ult:'卸披風・真天翔龍閃',ultWord1:'九',ultWord:'閃',accent:'#c4281c',
    skills:[{name:'重裝・龍槌閃',kind:'leap_slash',fx:'hiko_slam',dmg:23},{name:'披風・龍翔閃',kind:'lunge',fx:'hiko_slam',dmg:22}],
    pal:['#e8dfd1','#2a2523','#f5efe6','#a81d14','#ffd25e'],
    lines:[['boss','笨徒弟，你以為打敗幾個異界強者就能獨當一面了嗎？'],['hero','師父……為了保護重要的人，我必須跨過這座高牆！'],['boss','那就用身體記住吧——善用格擋看破破綻，否則你連逼我脫下披風的資格都沒有！']]}}
@@ -815,6 +860,17 @@ function toggleSound(){
  if(!muted){unlock();sound('guard')}else audio?.suspend().catch(()=>{});
 }
 function player(){return {x:340,y:0,z:0,vz:0,dir:1,hp:100,ki:practice?100:0,guard:100,stun:0,skillGcd:0,lastArt:'',lastArtT:0,chainCancels:0,atk:0,atkMax:.27,kind:'slash',chain:0,chainT:0,dash:0,inv:0,walk:0,hurt:0,cool:{},pose:null}}
+function assignEnemyAI(e,preferSide=0){
+ const roles=['rusher','flanker','skirmisher','guard'];
+ e.aiRole=e.isBoss?'boss':(e.type==='archer'?'archer':e.type==='spearman'?'spearman':e.type==='bomber'?'bomber':e.type==='ninja'?(Math.random()<.65?'flanker':'skirmisher'):roles[Math.floor(Math.random()*roles.length)]);
+ e.aiSide=preferSide||(Math.random()<.5?-1:1);
+ e.aiPhase=Math.random()*Math.PI*2;
+ e.aiSpdMul=.86+Math.random()*.32;
+ e.aiLaneOff=(Math.random()<.5?-1:1)*(18+Math.random()*26);
+ e.aiRetreatT=0;
+ e.aiRepathT=1.4+Math.random()*2.2;
+ return e;
+}
 function foe(i,x,asBoss=false){
  const w=waves[wave];
  if(asBoss){
@@ -854,36 +910,43 @@ function lf2SpawnZone(zIdx){
  const baseX=zIdx===0?260:LF2_BOUNDS[zIdx-1]+120;
  const rightX=LF2_BOUNDS[zIdx]-70;
  if(zIdx<3){
-  const cnt=5+zIdx; // 5, 6, 7 enemies per zone!
+  const cnt=5+zIdx; // 5, 6, 7 enemies per zone from random directions & lanes!
+  const pools=[
+   ['ronin','archer','spearman','ninja','bomber'],
+   ['ninja','archer','spearman','demon','bomber'],
+   ['ronin','archer','bomber','spearman','slayer'],
+   ['demon','archer','spearman','hyoui','bomber'],
+   ['slayer','archer','spearman','ronin','bomber'],
+   ['demon','archer','bomber','spearman','ninja'],
+   ['ninja','archer','spearman','demon','bomber'],
+   ['hyoui','archer','bomber','spearman','putty'],
+   ['putty','archer','spearman','demon','bomber'],
+   ['hyoui','archer','bomber','spearman','slayer'],
+   ['slayer','archer','spearman','hyoui','bomber']
+  ];
+  const pl=pools[wave%pools.length];
+  const anchorX=clamp(P?P.x:baseX,180,worldW-180);
   for(let i=0;i<cnt;i++){
-   const fromLeft=(i%3===2&&zIdx>0);
-   const sx=fromLeft?Math.max(40,baseX-140-i*26):clamp(rightX-40+i*58,baseX+180,worldW-40);
+   // Mix left ambush, right advance, and mid-field flank spawns randomly!
+   const roll=Math.random();
+   const fromLeft=(i===1)||(roll<.42);
+   const spread=170+Math.random()*290+i*28;
+   const sx=fromLeft?clamp(anchorX-spread,36,Math.max(70,anchorX-130)):clamp(anchorX+spread,Math.min(worldW-70,anchorX+130),worldW-36);
    const e=foe(i,sx,false);
-   const pools=[
-    ['ronin','slayer','demon','ninja'],
-    ['ninja','demon','slayer','hyoui'],
-    ['ronin','demon','putty','slayer'],
-    ['demon','slayer','hyoui','ninja'],
-    ['slayer','demon','ronin','hyoui'],
-    ['demon','hyoui','slayer','ninja'],
-    ['ninja','slayer','demon','putty'],
-    ['hyoui','ninja','demon','putty'],
-    ['putty','hyoui','demon','slayer'],
-    ['hyoui','demon','putty','slayer'],
-    ['slayer','ronin','hyoui','demon']
-   ];
-   const pl=pools[wave%pools.length];
-   e.type=pl[(i+zIdx)%pl.length];
+   e.type=(i===0)?'archer':(i===1)?(zIdx%2?'bomber':'spearman'):pl[Math.floor(Math.random()*pl.length)];
    if(i===cnt-1&&zIdx>=1){
-    // Heavy captain enemy with extra HP
-    e.hp=Math.round(w.minionHp*(coopMode?2.3:1.8));e.max=e.hp;
+    e.type='captain';e.aiRole='captain';e.capCycle=0;
+    e.hp=Math.round(w.minionHp*(coopMode?2.8:2.4));e.max=e.hp;
+    addPop('⚔️ 兵團隊長現身！',sx,116,'#fde047',true);
    }else{
     e.hp=Math.round(w.minionHp*(coopMode?1.35:1));e.max=e.hp;
    }
-   e.y=[-42,-16,12,38,-28,24,0][i%7];
+   e.y=Math.round(-48+Math.random()*94);
+   if(e.type==='ninja'&&Math.random()<.55){e.z=95+Math.random()*75;e.vz=40;}
+   assignEnemyAI(e,fromLeft?-1:1);
    enemies.push(e);
   }
-  addPop('第 '+(zIdx+1)+' 波敵軍！',clamp(P.x+80,140,worldW-140),108,'#fb923c',true);
+  addPop('第 '+(zIdx+1)+' 波敵軍包圍！',clamp(anchorX+40,140,worldW-140),108,'#fb923c',true);
  }else{
   const b=foe(0,worldW-180,true);
   b.hp=Math.round(b.hp*(coopMode?1.65:1.15));b.max=b.hp;
@@ -898,7 +961,7 @@ function lf2SpawnZone(zIdx){
  }
 }
 function reset(train=false,initialWave=0,isVs=false,isLf2=false){
- unlock();release();clearFilm();pvpCleanup(false);practice=train;vsMode=!!isVs;lf2Mode=!!isLf2;coopMode=false;endlessMode=false;endlessWave=0;roguePerks={};rogueSkillCnt=0;lf2Zone=0;lf2Go=false;wave=initialWave;score=0;combo=comboT=0;P=player();P.vanish=false;time=0;
+ unlock();release();clearFilm();pvpCleanup(false);if($('#voiceBtn'))$('#voiceBtn').hidden=true;practice=train;vsMode=!!isVs;lf2Mode=!!isLf2;coopMode=false;endlessMode=false;endlessWave=0;roguePerks={};rogueSkillCnt=0;lf2Zone=0;lf2Go=false;wave=initialWave;score=0;combo=comboT=0;P=player();P.vanish=false;time=0;
  if(!train&&!isVs&&!isLf2&&!unlockedSet.has(heroChar))heroChar='kenshin';
  lastMove=null;slow=false;mode='play';modal.hidden=true;app.className=train?'dojo':(isLf2?'lf2':'');
  $('#slow').textContent='1× 正常';$('#slow').classList.remove('on');
@@ -921,7 +984,7 @@ function beginWave(){
   P.x=180;
   lf2SpawnZone(0);
  }else{
-  for(let i=0;i<w.minions;i++)enemies.push(foe(i,P.x+155+i*125,false));
+  for(let i=0;i<w.minions;i++){const sd=(i>0&&Math.random()<.38)?-1:1;const sx=clamp(P.x+sd*(175+Math.random()*240+i*42),48,worldW-48);const m=foe(i,sx,false);if(w.minions>=2&&i===w.minions-1)m.type=['archer','spearman','bomber'][(wave+i)%3];assignEnemyAI(m,sd);enemies.push(m);}
   const bx=P.x+170+w.minions*125;
   const b=foe(w.minions,bx,true);
   enemies.push(b);
@@ -1103,7 +1166,7 @@ function menu(name,summary,resume=false,extraHtml=''){
  $('#switch').onclick=()=>reset(!practice,wave,false);
  $('#stageList').onclick=()=>openStageSelect();
  $('#back').onclick=title;
- if(resume)$('#again').onclick=()=>reset(practice,(practice||vsMode)?wave:0,vsMode);
+ if(resume)$('#again').onclick=()=>{if(endlessMode)startEndlessMode(heroChar);else reset(practice,(practice||vsMode||lf2Mode)?wave:0,vsMode,lf2Mode);};
  $('#continue').focus({preventScroll:true});
 }
 function pause(){
@@ -1181,6 +1244,7 @@ function burst(kind,x,z,dir=1,max=.36,power=1,ly=null){fx.push({kind,x,z,dir,t:m
 function alertHit(kind,e,seconds=.35){notice={kind,target:e,t:seconds,max:seconds}}
 function gain(n){
  if(practice)return;
+ if(roguePerks.kiFlow)n=Math.round(n*(1+.6*roguePerks.kiFlow));
  if(P.ki<100&&P.ki+n>=100)sound('guard');
  P.ki=clamp(P.ki+n,0,100);
 }
@@ -1253,6 +1317,8 @@ function damage(e,n,dir,launch=0,push=104,opts={}){
   if(launch>0&&e.z>0&&!opts.finisher)launch=Math.round(launch*Math.max(.35,1-(e.juggle-1)*.18));
  }
  if(heroChar==='shishio'&&!opts.finisher){n+=4;if(!critTag)critTag='灼燒'}
+ if(roguePerks.kiFlow)n=Math.round(n*(1+.2*roguePerks.kiFlow));
+ if(roguePerks.critBreak&&Math.random()<Math.min(.75,.30*roguePerks.critBreak)){n=Math.round(n*1.7);critTag='會心!';}
  e.hp=Math.max(0,e.hp-n);e.wind=0;e.walk=0;e.dir=-dir;e.flash=.095;
  // Keep boss mid-tier skills from being silently cancelled by light jabs; heavy arts/finishers still break them.
  if(e.skill&&(opts.finisher||launch>=240||e.hp===0)){e.skill=null;e.pose=null;e.vanish=false}
@@ -1288,12 +1354,13 @@ function damage(e,n,dir,launch=0,push=104,opts={}){
   e.dead=true;e.fall=0;e.skill=null;e.pose=null;e.vanish=false;
   score+=e.isBoss?350:100;e.knock=dir*Math.max(165,push);launch=Math.max(launch,352);e.tumble=dir;
   if(!practice&&e.isBoss&&e.bossId)unlockHero(e.bossId);
-  if(!practice&&!vsMode&&!e.isBoss&&Math.random()<.58){
+  if(e.type==='captain'){score+=120;addPop('擊破兵團隊長! +220',e.x,e.z+98,'#fde047',true);}
+  if(!practice&&!vsMode&&!e.isBoss&&(e.type==='captain'||Math.random()<.58)){
    const pool=lf2Mode?['hp','sake','bat','shuriken','bomb']:['hp','ki'];
    pickups.push({x:clamp(e.x,50,worldW-50),y:e.y||0,kind:pool[Math.floor(Math.random()*pool.length)],t:16});
   }
  }else if(e.isBoss&&!opts.finisher){
-  hurtBossGuard(e,opts.isArt?14:(opts.chain3?9:4),dir);
+  hurtBossGuard(e,(opts.isArt?14:(opts.chain3?9:4))*(1+(roguePerks.critBreak||0)),dir);
  }
  if(launch&&!e.skill){e.vz=launch;e.z=Math.max(1,e.z)}
  const artCap=opts.isCancel?3:2;
@@ -1423,10 +1490,10 @@ const HERO_LF2_KIT={
   spin:{n:'鬼神狂焰滑襲',d:'霸體紅蓮滑行撕裂整排敵人＋【灼燒】'}
  },
  hiko:{
-  dual:{n:'劍聖霸道巨波',d:'揮出巨型金白霸氣劍浪，擊飛整排＋【破甲】'},
-  upper:{n:'白斗篷龍捲威壓',d:'放出【巨大金色吸怪龍捲風】捲起全場＋自身【霸體 3 秒】！'},
-  dive:{n:'飛天泰山重壓',d:'巨型金光裂地重劈，全場震飛'},
-  spin:{n:'九頭龍三向巨斬',d:'同時從三個角度劈出【三道巨大交叉金白劍氣】，全螢幕壓制＋【破甲】！'}
+  dual:{n:'真・雙龍閃',d:'飛天御劍流二段拔刀！踏前神速拔刀一閃後，0.2秒補上反手斜斬挑飛＋【破甲】！'},
+  upper:{n:'真・龍翔閃',d:'高躍昇空斬出銳利彎月鋼刃挑飛敵人，可空中銜接真・龍槌閃＋【宗師霸體・疾風】！'},
+  dive:{n:'真・龍槌閃',d:'真正高躍至半空頂點後高速俯衝一刀劈裂大地，震出墨裂地縫與重創擊飛＋【破甲】！'},
+  spin:{n:'真・龍巢閃',d:'飛天御劍流神速亂擊術！霸體踏前斬出密集交叉銳利鋼刃風暴，連續多段斬裂＋【破甲】！'}
  }
 };
 function applyStatus(e,st,dur=2.5){
@@ -1607,16 +1674,65 @@ function castLf2UniqueSkill(f,slot){
   else if(slot==='upper'){f.superArmor=Math.max(f.superArmor||0,4.0);f.lifesteal=Math.max(f.lifesteal||0,4.0);sound('ult',1.05);emitCraterDebris(f.x,y,'#ef4444',12);spawnHazard({kind:'ring_blast',x:f.x,y,dmg:24*aw,radius:126,max:1.1,tickInt:9,dir:d,launch:240,push:200,col:'#ef4444',crater:true});addPop('鬼神吸血霸體 4秒!',f.x,f.z+108,'#f87171',true);}
   else if(slot==='dive'){sound('boom');spawnProj({kind:'boomerang_axe',x:f.x+d*32,y,z:50,vx:d*500,dir:d,dmg:28*aw,radius:52,max:1.3,col:'#f59e0b',boomerang:true,owner:f,pierce:true,status:'armorBreak',statusDur:4.0,push:160});}
   else{f.superArmor=Math.max(f.superArmor||0,1.2);sound('boom');startSmoothDash(f,d*660,.24,28*aw,'#ef4444',{status:'burn',statusDur:3.0});}
- }else{ // hiko
-  if(slot==='dual'){sound('boom');spawnProj({kind:'dragon_wave',x:f.x+d*34,y,z:52,vx:d*520,dir:d,dmg:28*aw,radius:62,max:.86,col:'#fde047',pierce:true,status:'armorBreak',statusDur:4.0,launch:170,push:180});}
-  else if(slot==='upper'){f.superArmor=Math.max(f.superArmor||0,3.2);sound('ult',1.15);spawnHazard({kind:'tornado',x:f.x+d*62,y,vx:d*145,dmg:18*aw,radius:90,max:2.2,tickInt:.32,dir:d,launch:240,col:'#fde047'});addPop('劍聖龍捲・霸體!',f.x,f.z+108,'#fde047',true);}
-  else if(slot==='dive'){f.z=0;f.vz=0;sound('boom');shake=Math.max(shake,12);emitCraterDebris(f.x+d*36,y,'#fde047',15);spawnHazard({kind:'ring_blast',x:f.x+d*36,y,dmg:34*aw,radius:142,max:1.4,tickInt:9,dir:d,launch:255,push:225,col:'#fde047',crater:true});}
-  else{f.superArmor=Math.max(f.superArmor||0,1.5);sound('ult',1.1);for(const vy of [-110,0,110])spawnProj({kind:'dragon_wave',x:f.x+d*32,y:clamp(y+vy*.14,-54,48),z:52,vx:d*580,vy,dir:d,dmg:22*aw,radius:52,max:.78,col:'#fde047',pierce:true,status:'armorBreak',statusDur:4.0,launch:180,push:170});}
+ }else{ // hiko — Pure Grandmaster "真" Hiten Mitsurugi-ryu Regular Skills (Ougis stay strictly in U & Y!)
+  if(slot==='dual'){
+   // 真・雙龍閃: Classic 2-stage Hiten Mitsurugi-ryu Battojutsu (1st horizontal draw -> 0.2s 2nd reverse crescent follow-up!)
+   const ox=f.x,oy=y;
+   const dashX=clamp(f.x+d*78,36,worldW-36);
+   const slashEnd=clamp(dashX+d*155,44,worldW-44);
+   for(const u of [.3,.7])addAfterimage({...f,x:lerp(ox,dashX,u),y:oy,kind:'dual'},'#1e293b');
+   f.x=dashX;f.inv=Math.max(f.inv||0,.32);
+   sound('slash',1.58);shake=Math.max(shake,8);
+   spawnHazard({kind:'hiko_amakakeru_1',x:dashX+d*12,y:oy,tx:slashEnd,ty:oy,dmg:0,max:.34,tickInt:9,dir:d,col:'#ffffff'});
+   if(!(coopMode&&pvpRole==='guest')){
+    const lo=Math.min(ox,slashEnd)-24,hi=Math.max(ox,slashEnd)+24;
+    for(const e of enemies){
+     if(e.dead)continue;
+     if(e.x>=lo&&e.x<=hi&&Math.abs((e.y||0)-oy)<=54){
+      damage(e,Math.round(20*aw),d,95,85,{isArt:true});
+      emitHitSparks(e.x,e.y||0,e.z+46,'#ffffff',6);
+     }
+    }
+   }
+   spawnHazard({kind:'hiko_soryu_2',x:clamp(dashX+d*86,44,worldW-44),y:oy,dmg:28*aw,radius:112,max:.42,delay:.19,tickInt:9,dir:d,launch:235,push:175,status:'armorBreak',statusDur:3.8,col:'#ffffff'});
+  }else if(slot==='upper'){
+   // 真・龍翔閃: High rising dragon leap + razor-sharp ascending steel crescent slash (chains cleanly into 真・龍槌閃!)
+   const ox=f.x;f.atk=.44;f.atkMax=.44;
+   f.superArmor=Math.max(f.superArmor||0,3.0);f.haste=Math.max(f.haste||0,3.0);
+   f.x=clamp(f.x+d*44,36,worldW-36);
+   f.vz=485;f.z=Math.max(f.z,18);
+   for(let k=0;k<3;k++)addAfterimage({...f,x:lerp(ox,f.x,k*.4),z:k*28,kind:'upper'},k===2?'#dc2626':'#1e293b');
+   sound('slash',1.48);shake=Math.max(shake,9);
+   spawnHazard({kind:'hiko_ryusho_arc',x:clamp(f.x+d*42,40,worldW-40),y,owner:f,dmg:28*aw,radius:102,max:.48,tickInt:.26,dir:d,launch:405,push:90,status:'armorBreak',statusDur:3.2,col:'#ffffff'});
+   addPop('真・龍翔閃!',f.x,f.z+118,'#f8fafc',true);
+  }else if(slot==='dive'){
+   // 真・龍槌閃: TRUE high parabolic leap to ~220px apex -> high-speed downward meteor cleave on landing!
+   f.superArmor=Math.max(f.superArmor||0,1.4);f.inv=Math.max(f.inv||0,.62);
+   if(f.z<52){
+    f.z=14;f.vz=635;
+    f.hikoDive={phase:'rise',vx:d*205,dmg:38*aw,dir:d,afterT:0};
+    sound('step');sound('slash',1.32);
+    for(let k=-1;k<=1;k++)emitSpark({kind:'run_puff',x:f.x+k*12,y,z:6,vx:k*50,vz:35,size:8,max:.28,col:'#e2e8f0'});
+   }else{
+    f.vz=-780;
+    f.hikoDive={phase:'drop',vx:d*150,dmg:42*aw,dir:d,afterT:0};
+    sound('slash',1.52);
+   }
+  }else{
+   // 真・龍巢閃: Canonical Hiten Mitsurugi-ryu Godspeed Flurry (亂擊術 — pure razor steel slash storm, NO Ougi dread!)
+   f.superArmor=Math.max(f.superArmor||0,1.6);f.inv=Math.max(f.inv||0,.35);
+   const ox=f.x;f.x=clamp(f.x+d*42,36,worldW-36);
+   for(let k=0;k<2;k++)addAfterimage({...f,x:lerp(ox,f.x,k*.5),y,kind:'spin'},k?'#dc2626':'#1e293b');
+   sound('slash',1.65);shake=Math.max(shake,10);
+   spawnHazard({kind:'hiko_ryusosen',x:clamp(f.x+d*86,48,worldW-48),y,dmg:14*aw,radius:122,max:.62,tickInt:.13,dir:d,launch:155,push:150,status:'armorBreak',statusDur:3.6,col:'#ffffff'});
+   addPop('真・龍巢閃!',f.x+d*46,f.z+104,'#f8fafc',true);
+  }
  }
 }
 function stepLf2Entities(dt){
  if(skillFlash){skillFlash.t-=dt;if(skillFlash.t<=0)skillFlash=null;}
  if(impactFrameT>0)impactFrameT=Math.max(0,impactFrameT-dt);
+ if(typeof tickChatBubbles==='function')tickChatBubbles(dt);
  if(stylePopT>0)stylePopT=Math.max(0,stylePopT-dt);
  if(stylePts>0){
   if(styleDecayT>0)styleDecayT-=dt;
@@ -1649,6 +1765,29 @@ function stepLf2Entities(dt){
    H.hasteGhostT=(H.hasteGhostT||0)-dt;
    if(H.hasteGhostT<=0&&Math.abs(H.walk)>0){H.hasteGhostT=.07;addAfterimage(H,'#38bdf8');}
   }
+  if(H.hikoDive){
+   const hd=H.hikoDive;
+   H.x=clamp(H.x+hd.vx*dt,36,worldW-36);
+   hd.afterT-=dt;
+   if(hd.afterT<=0){hd.afterT=.055;addAfterimage(H,hd.phase==='drop'?'#dc2626':'#1e293b');}
+   if(hd.phase==='rise'){
+    H.atk=.18;H.atkMax=.25;H.kind='upper';
+    if(H.vz<=35){
+     hd.phase='drop';H.vz=-780;H.atk=.26;H.atkMax=.26;H.kind='dive';
+     sound('slash',1.55);
+    }
+   }else{
+    H.atk=.22;H.atkMax=.26;H.kind='dive';
+    if(H.z<=6){
+     H.z=0;H.vz=0;H.hikoDive=null;
+     stop=Math.max(stop,.068);camZoom=Math.max(camZoom,.052);impactFrameT=Math.max(impactFrameT,.035);
+     sound('boom');sound('slash',1.15);shake=Math.max(shake,19);buzz(28);
+     emitCraterDebris(H.x+hd.dir*18,H.y||0,'#94a3b8',16);
+     spawnHazard({kind:'hiko_ryutsui_cleave',x:clamp(H.x+hd.dir*20,40,worldW-40),y:H.y||0,dmg:hd.dmg,radius:138,max:.66,tickInt:9,dir:hd.dir,launch:305,push:225,status:'armorBreak',statusDur:4.2,col:'#ffffff'});
+     addPop('真・龍槌閃!!',H.x+hd.dir*20,96,'#f8fafc',true);
+    }
+   }
+  }
   if((H.fireWalk||0)>0){
    H.fireWalk=Math.max(0,H.fireWalk-dt);H.fireWalkT=(H.fireWalkT||0)-dt;
    if(H.fireWalkT<=0){H.fireWalkT=.2;spawnHazard({kind:'fire_trail',x:H.x,y:H.y||0,dmg:14,radius:52,max:2.5,tickInt:.42,dir:H.dir,status:'burn',statusDur:2.6});}
@@ -1663,6 +1802,7 @@ function stepLf2Entities(dt){
     for(const e of enemies){
      if(e.dead)continue;
      if(Math.abs(e.x-H.x)<=62&&Math.abs((e.y||0)-(H.y||0))<=50){
+      if(!H.dashHitSet)H.dashHitSet=new Set();
       if(!H.dashHitSet.has(e)){
        H.dashHitSet.add(e);
        damage(e,Math.round(H.dashDmg||24),d,H.dashDrag?60:145,H.dashDrag?40:155,{isArt:true});
@@ -1784,7 +1924,7 @@ function stepLf2Entities(dt){
   }
   pr.x+=pr.vx*dt;pr.y+=(pr.vy||0)*dt;pr.z=Math.max(0,pr.z+(pr.vz||0)*dt);
   if(pr.kind==='lf2_bomb'){
-   pr.z=Math.max(0,(pr.z||0)+(pr.vz||0)*dt);pr.vz=(pr.vz||0)-620*dt;
+   pr.vz=(pr.vz||0)-620*dt;
    if(pr.z<=0&&pr.vz<-40){pr.vz*=-.48;pr.vx*=.72;sound('step');}
    if(pr.t<=.05){
     burst('toku_boom',pr.x,44,pr.dir,.72,1.25);sound('boom');shake=Math.max(shake,13);
@@ -1792,6 +1932,57 @@ function stepLf2Entities(dt){
     lf2HitArea(pr.x,pr.y||0,124,pr.dmg,pr.dir,240,320,'burn',2.4,true);
     projs.splice(i,1);continue;
    }
+  }
+  if(pr.kind==='enemy_bomb'){
+   pr.vz=(pr.vz||0)-660*dt;
+   if(pr.z<=0||pr.t<=.04){
+    burst('toku_boom',pr.x,40,pr.dir,.65,1.1,pr.y||0);sound('boom');shake=Math.max(shake,10);
+    emitCraterDebris(pr.x,pr.y||0,'#fb923c',10);
+    if(!_isGuestCoop){
+     for(const H of _heroes){
+      if(!H||H.downed||H.inv>0)continue;
+      if(Math.abs(H.x-pr.x)<78&&Math.abs((H.y||0)-(pr.y||0))<46&&H.z<62){
+       if(coopMode)coopDamageHero(H,H===P2?pvpGuestHeld:held,15);
+       else{
+        const d0=heroDmgTaken(15);H.hp=Math.max(0,H.hp-d0);H.hurt=.24;H.inv=.65;shake=9;
+        addPop('-'+d0,H.x,H.z+76,'#ef4444',true);checkPlayerHikoAwaken();
+        if(H.hp<=0){mode='over';menu('劍鬥結束',(endlessMode?('無盡肉鴿第 '+endlessWave+' 波'):(waves[wave].act+'・'+waves[wave].title))+'　・　得分 '+score,true);}
+       }
+      }
+     }
+    }
+    projs.splice(i,1);continue;
+   }
+   continue;
+  }
+  if(pr.fromEnemy){
+   let hitHero=false;
+   for(const H of _heroes){
+    if(!H||H.downed||H.inv>0)continue;
+    if(Math.abs(H.x-pr.x)<28&&Math.abs((H.y||0)-(pr.y||0))<34&&Math.abs(H.z+44-pr.z)<46){
+     const hHeld=(coopMode&&H===P2)?pvpGuestHeld:held;
+     if(hHeld.guard&&H.dir===-pr.dir){
+      // DEFLECT ARROW BACK AT ENEMIES!
+      pr.fromEnemy=false;pr.vx=-pr.vx*1.35;pr.dir=-pr.dir;pr.dmg=32;pr.t=1.1;pr.col='#facc15';pr.pierce=true;
+      if(coopMode){H.ki=clamp(H.ki+18,0,100);pvpPushPop('⚡ 箭矢反彈!',H.x,H.z+90,'#fde047',true);}
+      else{gain(18);addPop('⚡ 箭矢反彈!',H.x,H.z+90,'#fde047',true);}
+      emitHitSparks(pr.x,pr.y||0,pr.z,'#fde047',12);sound('ult',1.35);
+     }else{
+      if(!_isGuestCoop){
+       if(coopMode)coopDamageHero(H,hHeld,pr.dmg||10);
+       else{
+        const d0=heroDmgTaken(pr.dmg||10);H.hp=Math.max(0,H.hp-d0);H.hurt=.2;H.inv=.55;shake=6;
+        addPop('-'+d0,H.x,H.z+76,'#ef4444',false);checkPlayerHikoAwaken();
+        if(H.hp<=0){mode='over';menu('劍鬥結束',(endlessMode?('無盡肉鴿第 '+endlessWave+' 波'):(waves[wave].act+'・'+waves[wave].title))+'　・　得分 '+score,true);}
+       }
+      }
+      hitHero=true;
+     }
+     break;
+    }
+   }
+   if(hitHero){projs.splice(i,1);}
+   continue;
   }
   if(pr.t<=0||pr.x<10||pr.x>worldW-10){projs.splice(i,1);continue}
   for(const e of enemies){
@@ -1808,13 +1999,33 @@ function stepLf2Entities(dt){
  }
  // Hazards + ambient swirling petals / rising embers / sparks
  for(let i=hazards.length-1;i>=0;i--){
-  const hz=hazards[i];hz.t-=dt;hz.tickT-=dt;hz.fxT=(hz.fxT||0)-dt;
+  const hz=hazards[i];
+  if((hz.delay||0)>0){
+   hz.delay-=dt;
+   if(hz.delay<=0){
+    hz.delay=0;
+    if(hz.kind==='hiko_soryu_2'){stop=Math.max(stop,.048);camZoom=Math.max(camZoom,.035);sound('slash',1.72);sound('boom');shake=Math.max(shake,13);}
+   }
+   continue;
+  }
+  hz.t-=dt;hz.tickT-=dt;hz.fxT=(hz.fxT||0)-dt;
   if(hz.vx)hz.x=clamp(hz.x+hz.vx*dt,36,worldW-36);
   if(hz.t<=0){
    if(hz.kind==='toku_delay'){
     sound('boom');shake=Math.max(shake,10);emitHitSparks(hz.x,hz.y||0,46,'#f97316',14);
     spawnHazard({kind:'ring_blast',x:hz.x,y:hz.y||0,dmg:hz.dmg,radius:hz.radius,max:.55,tickInt:9,dir:hz.dir,launch:240,push:195,col:'#f97316',crater:true});
     addPop('特攝爆破!',hz.x,84,'#fde047',true);
+   }else if(hz.kind==='hiko_ryusosen'){
+    // Finishing heavy horizontal cross-cleave at the end of 真・龍巢閃 for crushing weight!
+    stop=Math.max(stop,.045);camZoom=Math.max(camZoom,.032);sound('slash',1.22);sound('boom');shake=Math.max(shake,13);
+    spawnHazard({kind:'hiko_soryu_2',x:hz.x,y:hz.y||0,dmg:0,radius:126,max:.34,tickInt:9,dir:hz.dir||1,col:'#ffffff'});
+    lf2HitArea(hz.x,hz.y||0,hz.radius+12,24,hz.dir||1,210,220,'armorBreak',3.8,true);
+   }else if(hz.kind==='hiko_vacuum'){
+    impactFrameT=.045;sound('slash',1.75);sound('boom');shake=Math.max(shake,15);
+    addAfterimage({...P,x:clamp(hz.x-(hz.dir||1)*26,36,worldW-36),y:hz.y||0,dir:hz.dir||1,kind:'dual',atk:.14,atkMax:.25},'#dc2626');
+    spawnHazard({kind:'hiko_amakakeru_2',x:hz.x,y:hz.y||0,dmg:0,radius:hz.radius*1.12,max:.52,tickInt:9,dir:hz.dir||1,col:'#ffffff'});
+    lf2HitArea(hz.x,hz.y||0,hz.radius+14,hz.dmg,hz.dir||1,255,260,'armorBreak',4.5,true);
+    addPop('天翔龍閃・二段拔刀!',hz.x,96,'#f8fafc',true);
    }
    hazards.splice(i,1);continue;
   }
@@ -1826,19 +2037,25 @@ function stepLf2Entities(dt){
     emitSpark({kind:'ember',x:hz.x+(Math.random()-.5)*hz.radius*.9,y:hz.y||0,z:10+Math.random()*60,vx:(Math.random()-.5)*55,vz:110+Math.random()*90,size:5+Math.random()*4,max:.42,col:Math.random()<.5?'#fde047':'#f97316'});
    }else if(hz.kind==='lightning_strike'){
     emitSpark({kind:'volt',x:hz.x+(Math.random()-.5)*hz.radius,y:hz.y||0,z:12+Math.random()*90,vx:(Math.random()-.5)*140,vz:60+Math.random()*80,size:6,max:.22,col:'#7dd3fc'});
+   }else if(hz.kind==='hiko_vacuum'){
+    const a=Math.random()*tau,r=hz.radius*(.65+Math.random()*.45);
+    emitSpark({kind:'slash_cut',x:hz.x+Math.cos(a)*r,y:(hz.y||0)+Math.sin(a)*r*.3,z:24+Math.random()*56,vx:-Math.cos(a)*280,vy:-Math.sin(a)*90,vz:0,size:26+Math.random()*16,max:.16,col:'#ffffff',rot:a+1.57});
+   }else if(hz.kind==='hiko_kuzuryu'){
+    emitSpark({kind:'slash_cut',x:hz.x+(Math.random()-.5)*hz.radius*1.2,y:hz.y||0,z:20+Math.random()*95,size:48+Math.random()*36,max:.14,col:Math.random()<.65?'#ffffff':'#dc2626',rot:Math.random()*tau});
    }
   }
-  if(hz.kind==='tornado'){
+  if(hz.kind==='tornado'||hz.kind==='hiko_vacuum'){
+   const pullX=hz.kind==='hiko_vacuum'?7.2:4.4,pullY=hz.kind==='hiko_vacuum'?5.2:3.4;
    for(const e of enemies){
     if(e.dead)continue;
     const dx=hz.x-e.x,dy=(hz.y||0)-(e.y||0),dist=Math.hypot(dx,dy);
-    if(dist<hz.radius+60){
-     e.x=clamp(e.x+dx*dt*4.4,36,worldW-36);
-     e.y=clamp((e.y||0)+dy*dt*3.4,-52,46);
+    if(dist<hz.radius+68){
+     e.x=clamp(e.x+dx*dt*pullX,36,worldW-36);
+     e.y=clamp((e.y||0)+dy*dt*pullY,-52,46);
     }
    }
   }
-  if(hz.tickT<=0&&hz.dmg>0&&hz.kind!=='toku_delay'){
+  if(hz.tickT<=0&&hz.dmg>0&&hz.kind!=='toku_delay'&&hz.kind!=='hiko_vacuum'){
    hz.tickT=hz.tickInt;
    for(const e of enemies){
     if(e.dead)continue;
@@ -1870,14 +2087,15 @@ function drawLf2Entities(){
   ctx.restore();
   ctx.save();ctx.globalAlpha=.82*u;fighter(cl,false);ctx.restore();
  }
- // 3. Smooth dash sleek anime speed lines (clean & readable!)
- if(P&&(P.dashT||0)>0){
-  const d=Math.sign(P.dashVx||P.dir)||1;
-  ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(P.x,(P.y||0)-P.z-46);
+ // 3. Smooth dash sleek anime speed lines (supports both 1P & 2P!)
+ for(const H of ((coopMode&&P2)?[P,P2]:(P?[P]:[]))){
+  if(!H||(H.dashT||0)<=0)continue;
+  const d=Math.sign(H.dashVx||H.dir)||1;
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(H.x,(H.y||0)-H.z-46);
   for(let k=-2;k<=2;k++){
    const yy=k*13,len=70+Math.abs(2-Math.abs(k))*26;
    const g=ctx.createLinearGradient(d*26,yy,-d*len,yy);
-   g.addColorStop(0,'#ffffff');g.addColorStop(.35,P.dashCol||'#60a5fa');g.addColorStop(1,'rgba(0,0,0,0)');
+   g.addColorStop(0,'#ffffff');g.addColorStop(.35,H.dashCol||'#60a5fa');g.addColorStop(1,'rgba(0,0,0,0)');
    ctx.strokeStyle=g;ctx.lineWidth=k===0?4.5:2.2;ctx.globalAlpha=.82;
    ctx.beginPath();ctx.moveTo(d*26,yy);ctx.lineTo(-d*len,yy);ctx.stroke();
   }
@@ -1885,6 +2103,7 @@ function drawLf2Entities(){
  }
  // 4. Luminous Hazards (LF2 Additive Glow + Ground Reflection + Organic Multi-Layer Art!)
  for(const hz of hazards){
+  if((hz.delay||0)>0)continue;
   const u=clamp(hz.t/hz.max,0,1);
   ctx.save();ctx.translate(hz.x,hz.y||0);
   if(hz.kind==='tornado'){
@@ -2195,6 +2414,245 @@ function drawLf2Entities(){
    ctx.strokeStyle=hz.col||'#38bdf8';ctx.lineWidth=11*u+2;ctx.globalAlpha=.9*u;
    ctx.beginPath();ctx.moveTo(hz.x,(hz.y||0)-48);ctx.lineTo(hz.tx,(hz.ty||0)-48);ctx.stroke();
    ctx.strokeStyle='#ffffff';ctx.lineWidth=4*u+1;ctx.stroke();
+  }else if(hz.kind==='hiko_amakakeru_1'){
+   // 天翔龍閃 第一段: Razor-thin white-steel horizontal battojutsu flash (NO color blocks!)
+   ctx.restore();ctx.save();
+   const y0=(hz.y||0)-48,y1=(hz.ty||0)-48,d=hz.dir||1;
+   // Stark black ink backing edge for manga contrast
+   ctx.strokeStyle='rgba(15,23,42,'+(.72*u)+')';ctx.lineWidth=7*u+1.5;ctx.lineCap='butt';
+   ctx.beginPath();ctx.moveTo(hz.x,y0);ctx.lineTo(hz.tx,y1);ctx.stroke();
+   // Thin crimson wind-shear edge + needle-sharp gleaming white steel core
+   ctx.strokeStyle='rgba(220,38,38,'+(.88*u)+')';ctx.lineWidth=4.2*u+1;
+   ctx.beginPath();ctx.moveTo(hz.x,y0-2);ctx.lineTo(hz.tx,y1-2);ctx.stroke();
+   ctx.strokeStyle='rgba(255,255,255,'+u+')';ctx.lineWidth=2.6*u+.8;
+   ctx.beginPath();ctx.moveTo(hz.x,y0);ctx.lineTo(hz.tx,y1);ctx.stroke();
+   // Crisp horizontal manga speedlines trailing the blade
+   for(let k=-2;k<=2;k++){
+    if(k===0)continue;
+    const yy=y0+k*11,off=Math.abs(k)*18;
+    ctx.strokeStyle='rgba(248,250,252,'+(.55*u)+')';ctx.lineWidth=1.1;
+    ctx.beginPath();ctx.moveTo(hz.x+d*off,yy);ctx.lineTo(hz.tx-d*off*.5,yy);ctx.stroke();
+   }
+  }else if(hz.kind==='hiko_vacuum'){
+   // 天翔龍閃 真空氣流: Pure translucent twisting wind-shear arcs pulling inward (ZERO glowing yellow blob!)
+   const prog=1-u;
+   ctx.save();
+   // Subtle dark air-pressure distortion ring on ground
+   ctx.strokeStyle='rgba(15,23,42,'+(.42+.25*prog)+')';ctx.lineWidth=2;
+   ctx.beginPath();ctx.ellipse(0,0,hz.radius*(.95-prog*.35),26*(.95-prog*.3),0,0,tau);ctx.stroke();
+   // 7 razor-sharp spiraling silver-white vacuum wind blades pulling tightly inward
+   for(let k=0;k<7;k++){
+    const a=time*16+k*(tau/7),rOut=hz.radius*(.3+.8*u),rIn=10+prog*6;
+    ctx.strokeStyle=k%3===0?'rgba(15,23,42,'+(.55+.2*prog)+')':'rgba(248,250,252,'+(.85)+')';
+    ctx.lineWidth=k%3===0?2.6:1.8;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a)*rOut,-48+Math.sin(a)*rOut*.42);
+    ctx.quadraticCurveTo(Math.cos(a+.75)*(rOut*.52),-48+Math.sin(a+.75)*(rOut*.2),Math.cos(a+1.5)*rIn,-48+Math.sin(a+1.5)*rIn*.42);
+    ctx.stroke();
+   }
+   // Crisp converging suction speedlines
+   for(let k=0;k<8;k++){
+    const a=k*(tau/8)+time*3,r1=hz.radius*(.55+.5*u),r2=r1-34;
+    ctx.strokeStyle='rgba(255,255,255,'+(.65+.25*prog)+')';ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(Math.cos(a)*r1,-48+Math.sin(a)*r1*.4);ctx.lineTo(Math.cos(a)*r2,-48+Math.sin(a)*r2*.4);ctx.stroke();
+   }
+   ctx.restore();
+  }else if(hz.kind==='hiko_amakakeru_2'){
+   // 天翔龍閃 第二段迴旋拔刀斬: Colossal razor-sharp tapered crescent moon slash + manga speedlines (NO 9-dragons, NO color blobs!)
+   const d=hz.dir||1,r=hz.radius*(1.05-u*.18);
+   ctx.save();ctx.scale(d,1);
+   // Tapered sweeping horizontal crescent blade arc (outer crimson ink rim -> pure razor-white core)
+   ctx.fillStyle='rgba(15,23,42,'+(.65*u)+')';
+   ctx.beginPath();
+   ctx.moveTo(-r*1.05,-34);
+   ctx.quadraticCurveTo(0,-108,r*1.12,-46);
+   ctx.quadraticCurveTo(10,-62,-r*1.05,-34);
+   ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(220,38,38,'+(.92*u)+')';
+   ctx.beginPath();
+   ctx.moveTo(-r,-36);
+   ctx.quadraticCurveTo(4,-102,r*1.08,-46);
+   ctx.quadraticCurveTo(8,-68,-r,-36);
+   ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(255,255,255,'+u+')';
+   ctx.beginPath();
+   ctx.moveTo(-r*.92,-38);
+   ctx.quadraticCurveTo(6,-95,r*1.02,-46);
+   ctx.quadraticCurveTo(10,-76,-r*.92,-38);
+   ctx.closePath();ctx.fill();
+   // Crisp radial manga impact speedlines bursting outward from center
+   for(let k=0;k<14;k++){
+    const a=(k/14)*tau,r1=34,r2=r*(.75+.45*(k%2));
+    ctx.strokeStyle=k%3===0?'rgba(15,23,42,'+(.6*u)+')':'rgba(255,255,255,'+(.88*u)+')';
+    ctx.lineWidth=k%3===0?2.2:1.4;
+    ctx.beginPath();ctx.moveTo(Math.cos(a)*r1,-50+Math.sin(a)*r1*.45);ctx.lineTo(Math.cos(a)*r2,-50+Math.sin(a)*r2*.45);ctx.stroke();
+   }
+   ctx.restore();
+  }else if(hz.kind==='hiko_ryusho_arc'){
+   // 真・龍翔閃: Sleek forward-rising katana uppercut arc locked tightly to Hiko's raised blade hand!
+   const d=hz.dir||1,ow=hz.owner,p=1-u;
+   const bx=ow?(ow.x-hz.x):0,by=ow?((ow.y||0)-(hz.y||0)-(ow.z||0)-54):-62;
+   ctx.save();ctx.translate(bx,by);ctx.scale(d,1);
+   // Natural forward-sweeping rising blade arc (from front-hip up & forward past raised sword tip — never curving behind back!)
+   const tipY=-108-p*22,tipX=38+p*10,midX=78+p*8,midY=-26-p*10;
+   ctx.fillStyle='rgba(15,23,42,'+(.75*u)+')';
+   ctx.beginPath();
+   ctx.moveTo(10,22);ctx.quadraticCurveTo(midX+12,midY,tipX,tipY);ctx.quadraticCurveTo(midX-14,midY+6,10,22);
+   ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(220,38,38,'+(.92*u)+')';
+   ctx.beginPath();
+   ctx.moveTo(14,16);ctx.quadraticCurveTo(midX+7,midY,tipX+2,tipY+5);ctx.quadraticCurveTo(midX-10,midY+4,14,16);
+   ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(255,255,255,'+u+')';
+   ctx.beginPath();
+   ctx.moveTo(18,10);ctx.quadraticCurveTo(midX+2,midY-1,tipX+3,tipY+9);ctx.quadraticCurveTo(midX-7,midY+2,18,10);
+   ctx.closePath();ctx.fill();
+   // Crisp upward-forward manga slash wind-streaks following the blade trajectory
+   for(let k=0;k<4;k++){
+    const sx=28+k*13,sy=8-k*16;
+    ctx.strokeStyle=k===1?'rgba(255,255,255,'+(.92*u)+')':'rgba(226,232,240,'+(.72*u)+')';ctx.lineWidth=k===1?2.1:1.2;
+    ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx+18,sy-68*u);ctx.stroke();
+   }
+   ctx.restore();
+  }else if(hz.kind==='hiko_ryutsui_cleave'){
+   // 真・龍槌閃: High-altitude meteor cleave + crisp radial black-ink manga impact rays & ground fracture cracks (heavy weight, ZERO color blocks!)
+   const d=hz.dir||1,h=235;
+   ctx.save();ctx.scale(d,1);
+   // Sharp vertical plunging crescent blade cleave from sky to ground
+   ctx.fillStyle='rgba(15,23,42,'+(.78*u)+')';
+   ctx.beginPath();
+   ctx.moveTo(-18,-h);ctx.quadraticCurveTo(62,-h*.44,16,8);ctx.quadraticCurveTo(24,-h*.48,-18,-h);
+   ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(220,38,38,'+(.92*u)+')';
+   ctx.beginPath();
+   ctx.moveTo(-12,-h*.95);ctx.quadraticCurveTo(54,-h*.44,12,5);ctx.quadraticCurveTo(26,-h*.48,-12,-h*.95);
+   ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(255,255,255,'+u+')';
+   ctx.beginPath();
+   ctx.moveTo(-8,-h*.9);ctx.quadraticCurveTo(46,-h*.44,9,3);ctx.quadraticCurveTo(28,-h*.48,-8,-h*.9);
+   ctx.closePath();ctx.fill();
+   // Sharp radial black-ink manga impact spikes bursting from the impact point (dominance & weight without blobs!)
+   for(let k=0;k<12;k++){
+    const a=-Math.PI*(k/11),r1=24,r2=hz.radius*(.75+.45*(k%2))*(1.15-u*.25);
+    ctx.strokeStyle=k%3===0?'rgba(15,23,42,'+(.88*u)+')':'rgba(255,255,255,'+(.85*u)+')';
+    ctx.lineWidth=k%3===0?2.8:1.5;
+    ctx.beginPath();ctx.moveTo(6+Math.cos(a)*r1,2+Math.sin(a)*r1*.65);ctx.lineTo(6+Math.cos(a)*r2,2+Math.sin(a)*r2*.65);ctx.stroke();
+   }
+   // Crisp black sumi-e ink ground fracture cracks radiating from impact point
+   ctx.strokeStyle='rgba(15,23,42,'+(.95*u)+')';ctx.lineWidth=3.6;
+   for(let k=0;k<8;k++){
+    const a=(k/8)*tau+.2,r1=hz.radius*(.7+.35*(k%2));
+    ctx.beginPath();ctx.moveTo(6,2);
+    ctx.lineTo(6+Math.cos(a)*r1*.5,2+Math.sin(a)*13);
+    ctx.lineTo(6+Math.cos(a+.12)*r1,2+Math.sin(a+.12)*26);
+    ctx.stroke();
+   }
+   // Razor-thin ground shockwave ellipse
+   ctx.strokeStyle='rgba(255,255,255,'+(.92*u)+')';ctx.lineWidth=2.6*u+.9;
+   ctx.beginPath();ctx.ellipse(6,2,hz.radius*(1.16-u*.35),26*(1.16-u*.3),0,0,tau);ctx.stroke();
+   ctx.restore();
+  }else if(hz.kind==='hiko_soryu_2'){
+   // 真・雙龍閃 第二段反手斜斬: Crisp diagonal reverse crimson-white crescent slash!
+   const d=hz.dir||1,r=hz.radius*(1.05-u*.16);
+   ctx.save();ctx.scale(d,1);
+   ctx.fillStyle='rgba(15,23,42,'+(.68*u)+')';
+   ctx.beginPath();ctx.moveTo(-r*.75,8);ctx.quadraticCurveTo(r*.35,-36,r*.88,-118);ctx.quadraticCurveTo(r*.05,-52,-r*.75,8);ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(220,38,38,'+(.9*u)+')';
+   ctx.beginPath();ctx.moveTo(-r*.7,4);ctx.quadraticCurveTo(r*.3,-38,r*.84,-112);ctx.quadraticCurveTo(r*.08,-54,-r*.7,4);ctx.closePath();ctx.fill();
+   ctx.fillStyle='rgba(255,255,255,'+u+')';
+   ctx.beginPath();ctx.moveTo(-r*.64,0);ctx.quadraticCurveTo(r*.24,-40,r*.78,-106);ctx.quadraticCurveTo(r*.12,-56,-r*.64,0);ctx.closePath();ctx.fill();
+   ctx.restore();
+  }else if(hz.kind==='hiko_ryusosen'){
+   // 真・龍巢閃 (亂擊術): Blinding flurry of razor-thin crisscrossing steel sword slashes (pure swordsmanship, NO Ougi dread!)
+   ctx.save();
+   const slashes=[
+    [-92,-96,96,-14],[-96,-18,92,-98],[-104,-58,104,-54],
+    [-72,-112,78,6],[72,-112,-78,6],[-86,-34,94,-82],[-90,-78,88,-28]
+   ];
+   for(let k=0;k<slashes.length;k++){
+    const [x1,y1,x2,y2]=slashes[k];
+    const fl=.45+.55*Math.sin(time*52+k*2.1);
+    if(fl<.25)continue;
+    ctx.strokeStyle='rgba(15,23,42,'+(.72*u*fl)+')';ctx.lineWidth=5*u+1;ctx.lineCap='butt';
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+    ctx.strokeStyle='rgba(220,38,38,'+(.85*u*fl)+')';ctx.lineWidth=2.8*u+.8;
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+    ctx.strokeStyle='rgba(255,255,255,'+(u*fl)+')';ctx.lineWidth=1.6*u+.5;
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+   }
+   ctx.restore();
+  }else if(hz.kind==='hiko_kuzuryu'){
+   // 傳授試煉・九頭龍閃: Manga Mortal-Dread Kuzuryusen!
+   // 1) Stark monochrome ink dread atmosphere + radial manga speedlines (集中線)
+   ctx.save();
+   const dreadA=Math.min(1,u*1.35);
+   // Dark ink aura backdrop behind the kill zone (creates immediate suffocating dread)
+   const dg=ctx.createRadialGradient(0,-64,20,0,-64,hz.radius*1.45);
+   dg.addColorStop(0,'rgba(8,10,16,'+(.72*dreadA)+')');
+   dg.addColorStop(.65,'rgba(8,10,16,'+(.42*dreadA)+')');
+   dg.addColorStop(1,'rgba(8,10,16,0)');
+   ctx.fillStyle=dg;ctx.beginPath();ctx.arc(0,-64,hz.radius*1.45,0,tau);ctx.fill();
+   // 2) Towering looming manga shadow silhouette of Master Hiko Seijuro looking down with piercing eyes!
+   ctx.save();ctx.translate(0,-62);
+   const sSc=1.18+(1-u)*.12;ctx.scale(sSc,sSc);
+   ctx.globalAlpha=.86*dreadA;
+   // Towering dark-ink cloak wings & high collar silhouette
+   ctx.fillStyle='#090b10';
+   ctx.beginPath();
+   ctx.moveTo(-78,66);ctx.quadraticCurveTo(-86,-18,-44,-68);ctx.lineTo(-22,-42);ctx.lineTo(-14,-66);
+   ctx.lineTo(0,-74);ctx.lineTo(14,-66);ctx.lineTo(22,-42);ctx.lineTo(44,-68);
+   ctx.quadraticCurveTo(86,-18,78,66);ctx.closePath();ctx.fill();
+   // Rim ink stroke along shoulders & crimson high-collar edge
+   ctx.strokeStyle='rgba(220,38,38,'+(.75*dreadA)+')';ctx.lineWidth=2.2;
+   ctx.beginPath();ctx.moveTo(-44,-68);ctx.lineTo(-18,-36);ctx.lineTo(0,-40);ctx.lineTo(18,-36);ctx.lineTo(44,-68);ctx.stroke();
+   // Wild spiky hair & long framing sidelocks silhouette
+   ctx.fillStyle='#050608';
+   ctx.beginPath();
+   ctx.moveTo(-22,-54);ctx.lineTo(-32,-76);ctx.lineTo(-14,-82);ctx.lineTo(-4,-94);ctx.lineTo(6,-88);
+   ctx.lineTo(20,-90);ctx.lineTo(30,-74);ctx.lineTo(22,-52);ctx.lineTo(18,-20);ctx.lineTo(12,-34);
+   ctx.lineTo(-12,-34);ctx.lineTo(-18,-20);ctx.closePath();ctx.fill();
+   // Piercing lethal Grandmaster eyes staring straight down (死的壓迫感!)
+   ctx.fillStyle='#ffffff';
+   ctx.beginPath();ctx.moveTo(-12,-58);ctx.lineTo(-3,-55);ctx.lineTo(-9,-53);ctx.closePath();ctx.fill();
+   ctx.beginPath();ctx.moveTo(12,-58);ctx.lineTo(3,-55);ctx.lineTo(9,-53);ctx.closePath();ctx.fill();
+   ctx.strokeStyle='#ef4444';ctx.lineWidth=1.2;
+   ctx.beginPath();ctx.moveTo(-14,-59);ctx.lineTo(-2,-55);ctx.moveTo(14,-59);ctx.lineTo(2,-55);ctx.stroke();
+   ctx.restore();
+   // 3) Stark black-and-white radial manga speedlines (集中線) converging onto the helpless target
+   for(let k=0;k<24;k++){
+    const a=(k/24)*tau,rIn=54+(k%3)*12,rOut=hz.radius*(1.15+(k%2)*.22);
+    ctx.strokeStyle=k%2?'rgba(255,255,255,'+(.42*dreadA)+')':'rgba(15,23,42,'+(.72*dreadA)+')';
+    ctx.lineWidth=k%3===0?2.0:1.0;
+    ctx.beginPath();ctx.moveTo(Math.cos(a)*rIn,-56+Math.sin(a)*rIn*.65);ctx.lineTo(Math.cos(a)*rOut,-56+Math.sin(a)*rOut*.65);ctx.stroke();
+   }
+   // 4) 9 Simultaneous Razor-Thin Lethal Sword-Flash Lines (唐竹/袈裟/逆袈裟/左薙/右薙/左切上/右切上/逆風/刺突)
+   const rays=[
+    [0,-148,0,20],[-124,-128,124,18],[124,-128,-124,18],
+    [-152,-68,152,-68],[-152,-36,152,-36],
+    [-116,18,116,-122],[116,18,-116,-122],
+    [0,22,0,-142],[-136,-96,136,-12]
+   ];
+   for(let k=0;k<9;k++){
+    const [x1,y1,x2,y2]=rays[k];
+    const fl=.55+.45*Math.sin(time*46+k*1.7);
+    // Crisp black ink cut shadow
+    ctx.strokeStyle='rgba(9,11,16,'+(.85*u)+')';ctx.lineWidth=(6.2*u+1.4)*fl;ctx.lineCap='butt';
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+    // Razor-thin crimson lethal edge
+    ctx.strokeStyle='rgba(220,38,38,'+(.92*u)+')';ctx.lineWidth=(3.4*u+1)*fl;
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+    // Needle-sharp pure white steel core
+    ctx.strokeStyle='rgba(255,255,255,'+u+')';ctx.lineWidth=(1.8*u+.6)*fl;
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+   }
+   // Central piercing thrust cross-glint (刺突) — sharp 4-point steel star, NO blob!
+   const sr=44*u;
+   ctx.fillStyle='rgba(255,255,255,'+u+')';
+   ctx.beginPath();
+   ctx.moveTo(0,-56-sr);ctx.lineTo(3,-56-3);ctx.lineTo(sr*1.15,-56);ctx.lineTo(3,-56+3);
+   ctx.lineTo(0,-56+sr);ctx.lineTo(-3,-56+3);ctx.lineTo(-sr*1.15,-56);ctx.lineTo(-3,-56-3);
+   ctx.closePath();ctx.fill();
+   ctx.restore();
   }
   ctx.restore();
  }
@@ -2345,6 +2803,42 @@ function drawLf2Entities(){
      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(mx,my);ctx.lineTo(Math.cos(a)*r*1.85,Math.sin(a)*r*1.85);ctx.stroke();
     }
     ctx.restore();
+    }else if(pr.kind==='captain_wave'){
+     // Tall crimson-gold Odachi Crescent Shockwave!
+     ctx.restore();
+     ctx.save();ctx.scale(pr.dir,1);
+     ctx.save();ctx.globalCompositeOperation='lighter';
+     radialBloom(4,0,44,pr.fromEnemy?'#ef4444':'#facc15','rgba(0,0,0,0)');ctx.restore();
+     ctx.fillStyle=pr.fromEnemy?'#dc2626':'#eab308';ctx.strokeStyle='#fef08a';ctx.lineWidth=2.5;
+     ctx.beginPath();ctx.moveTo(-10,-36);ctx.quadraticCurveTo(26,0,-10,36);ctx.quadraticCurveTo(10,0,-10,-36);ctx.closePath();ctx.fill();ctx.stroke();
+     ctx.restore();
+    }else if(pr.kind==='enemy_arrow'){
+     // Fast feathered Japanese arrow (golden when deflected!)
+     ctx.restore();
+     ctx.save();ctx.scale(pr.dir,1);
+     ctx.save();ctx.globalCompositeOperation='lighter';
+     ctx.strokeStyle=pr.fromEnemy?'rgba(239,68,68,.55)':'rgba(250,204,21,.85)';ctx.lineWidth=pr.fromEnemy?3.5:5;
+     ctx.beginPath();ctx.moveTo(-42,0);ctx.lineTo(14,0);ctx.stroke();ctx.restore();
+     ctx.strokeStyle=pr.fromEnemy?'#fde68a':'#fef08a';ctx.lineWidth=2.4;
+     ctx.beginPath();ctx.moveTo(-20,0);ctx.lineTo(14,0);ctx.stroke();
+     ctx.fillStyle='#e2e8f0';ctx.beginPath();ctx.moveTo(12,-4);ctx.lineTo(22,0);ctx.lineTo(12,4);ctx.closePath();ctx.fill();
+     ctx.strokeStyle=pr.fromEnemy?'#ef4444':'#38bdf8';ctx.lineWidth=2;
+     ctx.beginPath();ctx.moveTo(-16,0);ctx.lineTo(-22,-5);ctx.moveTo(-16,0);ctx.lineTo(-22,5);ctx.stroke();
+     ctx.restore();
+    }else if(pr.kind==='enemy_bomb'){
+     // Arcing enemy bomb + pulsing orange ground blast warning ring!
+     ctx.restore();
+     ctx.save();
+     ctx.translate(0,pr.z);
+     const pulse=1+.14*Math.sin(time*22);
+     ctx.strokeStyle='rgba(249,115,22,.85)';ctx.lineWidth=2.2;
+     ctx.beginPath();ctx.ellipse(0,0,54*pulse,16*pulse,0,0,tau);ctx.stroke();
+     ctx.fillStyle='rgba(249,115,22,.16)';ctx.fill();
+     ctx.restore();
+     ctx.save();ctx.rotate(time*11);
+     ctx.fillStyle='#1e293b';ctx.strokeStyle='#fb923c';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,11,0,tau);ctx.fill();ctx.stroke();
+     ctx.fillStyle='#fde047';ctx.beginPath();ctx.arc(7,-8,4,0,tau);ctx.fill();
+     ctx.restore();
     }else if(pr.kind==='lf2_bomb'){
      // Spinning lit gunpowder bomb with glowing spark fuse!
      ctx.restore();
@@ -2553,6 +3047,11 @@ function action(a){
     const fo=nearest(155,true);
     if(fo){const ox=P.x,oy=P.y||0;P.x=clamp(fo.x+P.dir*64,40,worldW-40);P.dir=-P.dir;P.dash=.12;P.inv=.34;P.atk=0;spawnTeleportFx(P,ox,oy,P.x,P.y||0,'#facc15','raijin');sound('slash',1.45);addPop('飛雷神!',P.x,P.z+80,'#facc15',true);return}
    }
+   if(roguePerks.dashBomb){
+    const bx=P.x,by=P.y||0;
+    spawnHazard({kind:'ring_blast',x:bx,y:by,dmg:22*roguePerks.dashBomb,radius:108,max:.48,tickInt:9,dir:P.dir,launch:220,push:185,col:'#fb923c'});
+    burst('toku_boom',bx,32,P.dir,.52,1.0,by);addPop('爆破瞬步!',bx,76,'#fb923c',true);sound('boom');
+   }
    P.dash=heroChar==='sojiro'?.18:.22;P.inv=heroChar==='sojiro'?.42:.3;P.atk=0;
    burst(wasCancel?'dust':'trail',P.x,wasCancel?0:P.z,P.dir,wasCancel?.2:.29);if(wasCancel)buzz(8);sound('slash',wasCancel?1.28:1);
   }
@@ -2625,7 +3124,8 @@ function startArt(id,target,isCancel=false){
  const airDive=(id==='dive'&&(P.z>28||isCancel));
  const startEl=airDive?m.length*.38:0;
  const startZ=airDive?Math.max(P.z,126):P.z;
- cut={kind:id,isCancel,length:m.length,elapsed:startEl,t:startEl/m.length,dir,sx:P.x,sz:startZ,tx,tz:target?.z||0,target,
+ const artLen=(id==='ult'&&heroChar==='hiko')?4.85:m.length;
+ cut={kind:id,isCancel,length:artLen,elapsed:startEl,t:startEl/artLen,dir,sx:P.x,sz:startZ,tx,tz:target?.z||0,target,
   still:target?{...target,wind:0,walk:0,hit:0,z:0,dir:-1}:null,events:new Set(airDive?['take']:[]),air:[],endX:tx+dir*144};
  if(airDive)P.z=startZ;
  if(target){target.wind=0;target.walk=0;target.dir=-dir;target.roll=0}
@@ -2973,11 +3473,17 @@ function updateArt(dt){
    if(event('burst',.58)){burst('zenki_unseal',c.tx,52,d,.9,1.35);burst('quake',c.tx,0,d,.65,1.45);sound('boom');shake=19}
    if(event('hit',.68)){impact(e,86,470,210,d,true);splash(76,410,185,440);burst('zenki_axe',c.tx,0,d,.85,1.5);sound('boom');shake=22}
   }else if(hc==='hiko'){
+   // 真・九頭龍閃: Full-screen mortal dread -> 9 simultaneous razor-sharp blitz slashes (NO cartoon dragon heads!)
    P.z=0;
-   if(t<.56){P.x=c.sx;pose(.32,10,-1.45,26,-56,12,0,1)}
-   else{const u=out(seg(t,.56,.72));P.x=lerp(c.sx,clamp(c.tx-d*48,40,worldW-40),u);pose(.58,15,.45,42,-46,20,0,1)}
-   if(event('burst',.62)){burst('hiko_nine_dragons',c.tx,58,d,.95,1.55);burst('quake',c.tx,0,d,.65,1.45);sound('boom');shake=20}
-   if(event('hit',.72)){impact(e,88,480,220,d,true);splash(82,420,190,460);burst('hiko_slam',c.tx,0,d,.78,1.55);sound('boom');shake=22}
+   if(t<.64){P.x=c.sx;pose(.38,12,-1.55,26,-56,14,0,1)}
+   else{const u=out(seg(t,.64,.76));P.x=lerp(c.sx,clamp(c.tx-d*42,40,worldW-40),u);pose(.62,16,.42,44,-46,20,0,1)}
+   if(event('burst',.64)){
+    impactFrameT=.065;
+    for(const [dx,dz,dd] of [[-54,0,1],[54,0,-1],[-32,48,1],[32,48,-1]])addAfterimage({...P,x:clamp(c.tx+dx,36,worldW-36),y:P.y||0,z:dz,dir:dd,kind:'spin',atk:.18,atkMax:.25},'#0f172a');
+    spawnHazard({kind:'hiko_kuzuryu',x:c.tx,y:P.y||0,dmg:0,radius:168,max:.95,tickInt:9,dir:d,col:'#ffffff'});
+    sound('ult',.95);sound('slash',1.6);shake=20;
+   }
+   if(event('hit',.74)){impact(e,92,480,220,d,true);splash(84,420,190,460);burst('rift',c.tx,54,d,.9,1.2);burst('quake',c.tx,0,d,.65,1.4);sound('boom');shake=22}
   }
  }else if(id==='sky'){
   // Y Ultimate (Phase-2 True Ultimate): radically distinct from U for every single character!
@@ -3091,14 +3597,28 @@ function updateArt(dt){
    if(event('hit',.64)){impactFrameT=.072;impact(e,108,510,195,d,true);splash(94,450,205,520);burst('zenki_axe',c.tx,0,d,1.0,1.75);burst('zenki_unseal',c.tx,56,d,.95,1.55);burst('rift',c.tx,54,d,1.05,1.25);sound('boom');shake=25}
    if(t>.96&&P.hp>50)P.awakened=false;
   }else if(hc==='hiko'){
+   // 卸披風・真天翔龍閃: Cloak throw -> left-foot godspeed 1st battojutsu draw -> vacuum pull -> 2nd spinning crescent slash!
    P.z=0;
-   if(event('cloak',.40)){P.awakened=true;burst('hiko_cloak_burst',P.x,56,d,1.1,1.55);burst('quake',P.x,0,d,.65,1.4);sound('ult');sound('boom');shake=18}
-   if(t<.56){P.x=c.sx;pose(-.1,6,-1.6,22,-58,10,0,1)}
-   else{
-    const u=out(seg(t,.56,.72));P.x=lerp(c.sx,clamp(c.tx+d*132,40,worldW-40),u);
-    pose(.72,18,.35,46,-44,24,0,1);
+   if(event('cloak',.22)){P.awakened=true;burst('hiko_cloak_burst',P.x,56,d,1.1,1.55);burst('quake',P.x,0,d,.55,1.3);sound('ult');shake=15}
+   if(t<.54){P.x=c.sx;pose(.48,16,-.15,14,-42,18,0,1)}
+   else if(t<.68){
+    const u=out(seg(t,.54,.64));P.x=lerp(c.sx,clamp(c.tx+d*124,40,worldW-40),u);
+    pose(.76,18,-1.55*u+.2,46,-46,24,0,1);
+   }else{
+    const rest=mix(t,.76,.96);P.dir=-d;
+    pose(.42*(1-rest),12*(1-rest),-.35+rest*.5,28,-46,14*(1-rest),0,1-rest);
    }
-   if(event('hit',.64)){impact(e,112,520,190,d,true);splash(98,460,210,540);burst('hiko_nine_dragons',c.tx,56,d,.95,1.75);burst('hiko_slam',c.tx,0,d,.85,1.65);burst('rift',c.tx,54,d,1.05,1.25);sound('boom');shake=25}
+   if(event('draw1',.56)){
+    spawnHazard({kind:'hiko_amakakeru_1',x:c.sx,y:P.y||0,tx:clamp(c.tx+d*130,40,worldW-40),ty:P.y||0,dmg:0,max:.48,tickInt:9,dir:d,col:'#ffffff'});
+    spawnHazard({kind:'hiko_vacuum',x:c.tx,y:P.y||0,dmg:0,radius:145,max:.26,tickInt:9,dir:d,col:'#e2e8f0'});
+    sound('slash',1.72);shake=13;
+   }
+   if(event('hit',.66)){
+    impactFrameT=.075;
+    impact(e,112,520,190,d,true);splash(98,460,210,540);
+    spawnHazard({kind:'hiko_amakakeru_2',x:c.tx,y:P.y||0,dmg:0,radius:168,max:.62,tickInt:9,dir:d,col:'#ffffff'});
+    burst('rift',c.tx,54,d,1.15,1.45);burst('quake',c.tx,0,d,.65,1.4);sound('boom');shake=25;
+   }
    if(t>.96&&P.hp>50)P.awakened=false;
   }else{
    // Kenshin Amakakeru Ryu no Hirameki (original v2 preserved!)
@@ -3187,7 +3707,17 @@ function enemyStep(e,dt){
   else if(e.hit<=0)e.guard=Math.min(100,(e.guard??100)+8*dt);
  }
  if(e.dead){
-  e.x=clamp(e.x+e.knock*dt,18,worldW-18);e.knock*=Math.pow(.048,dt);
+  e.x=clamp(e.x+e.knock*dt,18,worldW-18);
+ if(Math.abs(e.knock)>155){
+  for(const o of enemies){
+   if(o===e||o.dead||o.hit>.12)continue;
+   if(Math.abs(o.x-e.x)<36&&Math.abs((o.y||0)-(e.y||0))<34&&Math.abs(o.z-e.z)<52){
+    damage(o,14,Math.sign(e.knock)||1,190,210,{isArt:true});
+    addPop('保齡球連鎖! -14',o.x,o.z+84,'#facc15',false);sound('hit',1.25);break;
+   }
+  }
+ }
+ e.knock*=Math.pow(.048,dt);
   if(e.z>0||e.vz>0){e.z+=e.vz*dt-425*dt*dt;e.vz-=850*dt;if(e.z<=0)land(e)}
   e.roll=e.tumble*Math.min(Math.PI*.5,Math.abs(e.roll)+dt*3.6);
   if(e.fall>0)e.fall+=dt;
@@ -3204,9 +3734,13 @@ function enemyStep(e,dt){
  if(e.hit>0||e.z>0){e.wind=0;return}
  e.juggle=0;e.artHits=0;e.roll=0;let dist=P.x-e.x;
  e.dir=Math.sign(dist)||e.dir;
- if(lf2Mode&&!practice){
-  const dy=(P.y||0)-(e.y||0);
-  if(Math.abs(dy)>8&&e.wind<=0)e.y=clamp((e.y||0)+Math.sign(dy)*(e.isBoss?88:66)*dt,-54,48);
+ if(!e.aiRole)assignEnemyAI(e);
+ if((e.aiRetreatT||0)>0)e.aiRetreatT=Math.max(0,e.aiRetreatT-dt);
+ e.aiRepathT=(e.aiRepathT||1.5)-dt;
+ if(e.aiRepathT<=0&&!e.isBoss){
+  e.aiRepathT=1.6+Math.random()*2.2;
+  if(Math.random()<.45)e.aiSide=-e.aiSide;
+  e.aiLaneOff=(Math.random()<.5?-1:1)*(18+Math.random()*28);
  }
  if(practice){
   e.walk=0;
@@ -3227,7 +3761,45 @@ function enemyStep(e,dt){
  if(e.wind>0){
   e.walk=0;e.wind-=dt;
   if(e.wind<=0){
-   if(Math.abs(dist)<77&&P.z<55&&P.inv<=0){
+   if(e.type==='captain'){
+    const act=e.capAtk||'dash';
+    e.capCycle=((e.capCycle||0)+1)%3;
+    if(act==='wave'){
+     spawnProj({kind:'captain_wave',fromEnemy:true,x:e.x+e.dir*32,y:e.y||0,z:44,vx:e.dir*440,vy:0,dir:e.dir,dmg:13,radius:34,max:1.4,col:'#ef4444',pierce:true,push:165});
+     burst('quake',e.x+e.dir*24,0,e.dir,.36,.95,e.y||0);sound('ult',1.1);e.cd=1.35;return;
+    }
+    if(act==='spin'){
+     spawnHazard({kind:'ring_blast',x:e.x,y:e.y||0,dmg:0,radius:116,max:.42,tickInt:9,dir:e.dir,col:'#ef4444'});burst('quake',e.x,0,e.dir,.42,1.1,e.y||0);sound('boom');
+     if(Math.abs(P.x-e.x)<112&&(!lf2Mode||Math.abs((P.y||0)-(e.y||0))<48)&&P.z<62&&P.inv<=0){
+      const d0=heroDmgTaken(14);P.hp=Math.max(0,P.hp-d0);P.hurt=.24;P.inv=.65;P.knock=(Math.sign(P.x-e.x)||1)*195;shake=9;
+      addPop('旋風斬 -'+d0,P.x,P.z+78,'#ef4444',true);checkPlayerHikoAwaken();
+      if(P.hp<=0){mode='over';menu('劍鬥結束',(endlessMode?('無盡肉鴿第 '+endlessWave+' 波'):(waves[wave].act+'・'+waves[wave].title))+'　・　得分 '+score,true);return}
+     }
+     e.cd=1.45;return;
+    }
+    // Default: cap_dash (heavy lunging Odachi slash!)
+    e.x=clamp(e.x+e.dir*92,24,worldW-24);burst('trail',e.x,32,e.dir,.26);burst('slash',e.x+e.dir*24,48,e.dir,.28,3,e.y||0);sound('slash',1.35);
+    if(Math.abs(P.x-e.x)<108&&P.z<58&&(!lf2Mode||Math.abs((P.y||0)-(e.y||0))<42)&&P.inv<=0){
+     if(held.guard&&P.dir===-e.dir){gain(18);P.inv=.25;burst('hit',P.x,54,e.dir,.3,.8);sound('guard');}
+     else{
+      const d0=heroDmgTaken(13);P.hp=Math.max(0,P.hp-d0);P.hurt=.24;P.inv=.65;shake=8;addPop('-'+d0,P.x,P.z+76,'#ef4444',true);checkPlayerHikoAwaken();
+      if(P.hp<=0){mode='over';menu('劍鬥結束',(endlessMode?('無盡肉鴿第 '+endlessWave+' 波'):(waves[wave].act+'・'+waves[wave].title))+'　・　得分 '+score,true);return}
+     }
+    }
+    e.cd=1.15;return;
+   }
+   if(e.type==='archer'){
+    spawnProj({kind:'enemy_arrow',fromEnemy:true,x:e.x+e.dir*24,y:e.y||0,z:48,vx:e.dir*540,vy:0,dir:e.dir,dmg:10,radius:22,max:1.5,col:'#ef4444',pierce:false,push:110});
+    sound('slash',1.55);e.cd=1.75;e.aiRetreatT=.55;return;
+   }
+   if(e.type==='bomber'){
+    const vx=clamp((P.x-e.x)*1.05,-280,280);
+    spawnProj({kind:'enemy_bomb',fromEnemy:true,x:e.x+e.dir*18,y:e.y||0,z:54,vx,vy:clamp(((P.y||0)-(e.y||0))*1.05,-90,90),vz:320,dir:e.dir,dmg:15,radius:72,max:1.3,col:'#f97316',pierce:false});
+    sound('slash',1.1);e.cd=2.25;e.aiRetreatT=.7;return;
+   }
+   if(e.type==='spearman'){e.x=clamp(e.x+e.dir*64,24,worldW-24);burst('trail',e.x,24,e.dir,.22);}
+   const hitReach=e.type==='spearman'?118:77;
+   if(Math.abs(P.x-e.x)<hitReach&&P.z<55&&(!lf2Mode||Math.abs((P.y||0)-(e.y||0))<38)&&P.inv<=0){
     if(held.guard&&P.dir===-e.dir){
      const perfect=(time-guardPressTime)<=((heroChar==='kenshin'?.38:.26)+dcfg().parryBonus);
      if(perfect){
@@ -3250,21 +3822,67 @@ function enemyStep(e,dt){
      if((P.superArmor||0)>0){const sd=Math.max(1,Math.round(pDmg*.7));P.hp=Math.max(0,P.hp-sd);P.inv=.45;P.flash=.06;shake=4;addPop((P.thorns||0)>0?'反傷霸體 -'+sd:'霸體 -'+sd,P.x,P.z+78,'#facc15',false);if((P.thorns||0)>0&&typeof e!=='undefined'&&e&&!e.dead){damage(e,18,Math.sign(e.x-P.x)||1,160,180,{isArt:true});emitHitSparks(e.x,e.y||0,e.z+46,'#f59e0b',8);}checkPlayerHikoAwaken();}else{P.hp=Math.max(0,P.hp-pDmg);P.hurt=.23;P.inv=.67;P.flash=.095;combo=0;shake=8;buzz(18);addPop('-'+pDmg,P.x,P.z+76,'#ef4444',pDmg>=18);checkPlayerHikoAwaken();}
      if(e.isBoss)e.ki=clamp(e.ki+10,0,e.awakened?100:60);
      burst('hit',P.x,54,e.dir);sound('hit');
-     if(P.hp<=0){mode='over';menu('劍鬥結束','止步於 '+waves[wave].act+'・'+waves[wave].title+'　・　得分 '+score);return}
+     if(P.hp<=0){mode='over';menu('劍鬥結束',(endlessMode?('無盡肉鴿第 '+endlessWave+' 波'):(waves[wave].act+'・'+waves[wave].title))+'　・　得分 '+score,true);return}
     }
    }
-   e.cd=e.isBoss?.9:1.07;
+   e.cd=e.isBoss?.9:(e.aiRole==='skirmisher'?1.25:1.05);
+   if(!e.isBoss&&(e.aiRole==='skirmisher'||(e.aiRole==='flanker'&&Math.random()<.45))){e.aiRetreatT=.65+Math.random()*.45;e.aiSide=-e.aiSide;}
   }
  }else{
-  const ahead=enemies.filter(q=>q!==e&&!q.dead&&Math.sign(P.x-q.x)===e.dir&&Math.abs(P.x-q.x)<Math.abs(dist));
-  const goal=54+ahead.length*51;
-  if(Math.abs(dist)>goal){
-   const spd=(e.bossId==='hiko'&&e.awakened)?148:(e.bossId==='zenki'&&e.awakened)?142:(e.bossId==='minato'||e.bossId==='killua')?144:e.bossId==='sojiro'?132:e.type==='ninja'?116:e.isBoss?106:75;
-   e.x+=e.dir*Math.min(Math.abs(dist)-goal,spd*dt);
-   e.walk+=dt*9;
+  const baseSpd=(e.bossId==='hiko'&&e.awakened)?148:(e.bossId==='zenki'&&e.awakened)?142:(e.bossId==='minato'||e.bossId==='killua')?144:e.bossId==='sojiro'?132:e.type==='ninja'?122:e.isBoss?108:84;
+  const spd=baseSpd*(e.isBoss?1:(e.aiSpdMul||1))*(e.aiRole==='rusher'?1.16:e.aiRole==='flanker'?1.12:1);
+  // Boids anti-stacking separation so minions spread out instead of clumping on one spot!
+  let sepX=0,sepY=0;
+  for(const o of enemies){
+   if(o===e||o.dead)continue;
+   const ox=e.x-o.x,oy=(e.y||0)-(o.y||0);
+   if(Math.abs(ox)<54&&Math.abs(oy)<30){
+    sepX+=(ox>=0?1:-1)*(54-Math.abs(ox))*1.5;
+    if(lf2Mode)sepY+=(oy>=0?1:-1)*(30-Math.abs(oy))*1.4;
+   }
+  }
+  if(e.isBoss){
+   const goal=62;
+   if(lf2Mode){const dy=(P.y||0)-(e.y||0);if(Math.abs(dy)>8)e.y=clamp((e.y||0)+Math.sign(dy)*88*dt,-54,48);}
+   if(Math.abs(dist)>goal){e.x=clamp(e.x+e.dir*Math.min(Math.abs(dist)-goal,spd*dt),24,worldW-24);e.walk+=dt*9;}
+   else{e.walk=0;if(Math.abs(dist)<76&&(!lf2Mode||Math.abs((P.y||0)-(e.y||0))<34)&&e.cd<=0){e.wind=.44;if(!notice)alertHit('danger',e,.33)}}
+  }else if((e.aiRetreatT||0)>0){
+   // Skirmisher / Flanker hit-and-run repositioning so player has to chase or reposition!
+   const away=-Math.sign(dist)||e.aiSide||1;
+   e.x=clamp(e.x+(away*spd*.92+sepX*.5)*dt,28,worldW-28);
+   if(lf2Mode){const ty=clamp((P.y||0)+(e.aiLaneOff||24),-52,46);e.y=clamp((e.y||0)+(Math.sign(ty-(e.y||0))*62+sepY*.6)*dt,-54,48);}
+   e.walk+=dt*8.5;
   }else{
-   e.walk=0;
-   if(Math.abs(dist)<63&&e.cd<=0){e.wind=e.isBoss?.44:.61;if(!notice)alertHit('danger',e,.33)}
+   // Tactical target point: flankers circle behind player, guards hold angle, skirmishers weave Y!
+   let side=e.aiSide||1;
+   if(e.aiRole==='flanker')side=-P.dir;
+   const desiredDist=e.aiRole==='archer'?255:e.aiRole==='bomber'?195:e.aiRole==='spearman'?(e.cd>0?135:108):e.aiRole==='guard'?(e.cd>0?130:56):e.aiRole==='skirmisher'?(e.cd>0?118:58):54;
+   const targetX=clamp(P.x+side*desiredDist,32,worldW-32);
+   const weaveY=e.aiRole==='skirmisher'?Math.sin(time*2.6+(e.aiPhase||0))*28:(e.aiRole==='flanker'&&Math.abs(e.x-targetX)>70?(e.aiLaneOff||28):0);
+   const targetY=lf2Mode?clamp((P.y||0)+(e.cd>0?(e.aiLaneOff||0)*.7:0)+weaveY,-52,46):0;
+   const dxT=targetX-e.x,dyT=targetY-(e.y||0);
+   if(Math.abs(dxT)>12||Math.abs(sepX)>10){
+    const vx=clamp(dxT*2.2,-spd,spd)+sepX*.65;
+    e.x=clamp(e.x+vx*dt,24,worldW-24);e.walk+=dt*9;
+   }else e.walk=0;
+   if(lf2Mode&&(Math.abs(dyT)>6||Math.abs(sepY)>8)){
+    const vy=clamp(dyT*2.2,-72,72)+sepY*.6;
+    e.y=clamp((e.y||0)+vy*dt,-54,48);
+   }
+   if(e.type==='captain'&&e.cd<=0&&(!lf2Mode||Math.abs((P.y||0)-(e.y||0))<36)){
+    const cyc=(e.capCycle||0)%3;
+    if(Math.abs(dist)<95&&cyc===2){e.capAtk='spin';e.wind=.58;if(!notice)alertHit('danger',e,.33);}
+    else if(Math.abs(dist)>135&&Math.abs(dist)<310&&cyc===1){e.capAtk='wave';e.wind=.62;if(!notice)alertHit('danger',e,.33);}
+    else if(Math.abs(dist)<145){e.capAtk=cyc===2?'spin':'dash';e.wind=.54;if(!notice)alertHit('danger',e,.33);}
+   }else{
+    const atkRange=e.type==='archer'?330:e.type==='bomber'?275:e.type==='spearman'?122:68;
+    const minRange=e.type==='archer'?110:e.type==='bomber'?85:0;
+    if(e.type==='archer'&&Math.abs(dist)<135&&e.cd>0){e.aiRetreatT=.55;}
+    if(Math.abs(dist)<atkRange&&Math.abs(dist)>=minRange&&(!lf2Mode||Math.abs((P.y||0)-(e.y||0))<32)&&e.cd<=0){
+     e.wind=e.type==='archer'?.68:e.type==='bomber'?.72:e.type==='spearman'?.56:.58;
+     if(!notice)alertHit('danger',e,.33);
+    }
+   }
   }
  }
 }
@@ -3648,12 +4266,12 @@ function updateVillainUlt(dt){
   if(st===1){
    if(t<.56){b.x=c.sx;bossPose(b,.32,10,-1.45,26,-56,12,0,1)}
    else{const u=out(seg(t,.56,.72));b.x=lerp(c.sx,clamp(P.x-d*48,40,worldW-40),u);bossPose(b,.58,15,.45,42,-46,20,0,1)}
-   if(t>=.62&&!c.events.has('h9')){c.events.add('h9');burst('hiko_nine_dragons',P.x,58,d,.95,1.55);burst('quake',P.x,0,d,.65,1.45);sound('boom');shake=20}
+   if(t>=.62&&!c.events.has('h9')){c.events.add('h9');impactFrameT=.06;spawnHazard({kind:'hiko_kuzuryu',x:P.x,y:P.y||0,dmg:0,radius:160,max:.9,tickInt:9,dir:d,col:'#ffffff'});burst('quake',P.x,0,d,.65,1.45);sound('ult',.95);shake=20}
    if(t>=.74&&!c.events.has('hit')){c.events.add('hit');burst('hiko_slam',P.x,0,d,.78,1.55);sound('boom');shake=22;if(villainDamagePlayer(b,28,1))return}
   }else{
    if(t<.56){b.x=c.sx;bossPose(b,-.1,6,-1.6,22,-58,10,0,1);if(t>=.40&&!c.events.has('ha')){c.events.add('ha');burst('hiko_cloak_burst',b.x,56,d,.9,1.35);sound('ult');shake=14}}
    else{const u=out(seg(t,.56,.72));b.x=lerp(c.sx,clamp(P.x+d*128,40,worldW-40),u);bossPose(b,.72,18,.35,46,-44,24,0,1)}
-   if(t>=.64&&!c.events.has('hit')){c.events.add('hit');burst('hiko_nine_dragons',P.x,56,d,.95,1.75);burst('hiko_slam',P.x,0,d,.85,1.65);burst('rift',P.x,54,d,1.05,1.25);sound('boom');shake=26;if(villainDamagePlayer(b,42,2))return}
+   if(t>=.64&&!c.events.has('hit')){c.events.add('hit');burst('rift',P.x,54,d,1.15,1.45);burst('slash',P.x,56,d,.75,1.85);burst('quake',P.x,0,d,.72,1.45);sound('boom');shake=26;if(villainDamagePlayer(b,42,2))return}
   }
  }else if(id==='zenki'){
   b.z=0;
@@ -3966,6 +4584,10 @@ function style(o,hero){
  if(cid==='kenshin')return ['#b42c1c','#671b18','#ef5431','#211b1b','#edc98b'];
  if(cid)return bossPal(cid);
  if(o.type==='ninja')return ['#283544','#131a27','#556679',['#5c877f','#885545','#88764a'][o.index%3],'#b6c9bf'];
+ if(o.type==='archer')return ['#166534','#052e16','#22c55e','#78350f','#fde047'];
+ if(o.type==='spearman')return ['#991b1b','#450a0a','#ef4444','#1e293b','#facc15'];
+ if(o.type==='bomber')return ['#1e293b','#0f172a','#475569','#ea580c','#fb923c'];
+ if(o.type==='captain')return ['#1e1b4b','#0f172a','#4338ca','#b91c1c','#facc15'];
  return palettes[o.index%4]
 }
 function eye(x,y,side,expression,hero,irisColor=null){
@@ -4130,12 +4752,32 @@ function face(hero,o,expression=0,flow=0){
   return;
  }
  if(cid==='hiko'){
-  draw('M-16 6 Q-18 -17 -5 -24 Q10 -27 17 -12 Q18 4 12 14 Q3 20 -9 17 Q-15 13 -16 6 Z','#ecc29a',ink,1.3);
-  draw('M-18 -8 Q-20 -26 -2 -29 Q14 -28 19 -10 Q14 -16 6 -18 Q-4 -20 -12 -10 Z','#1d1917',ink,1.25);
-  path([[-15,-12],[-30,-4],[-36,10],[-22,8],[-16,-2]],'#1d1917',ink,1.2);
-  line(-20,-2,-13,-4,2.4,'#8f2419');
-  line(0,-6,11,-8,2.2,ink);line(-1,-5,9,-5,1.5,'#ffffff');oval(5,-3,2.2,2.6,aw?'#f59e0b':'#1f1a18',null);
-  line(-1,7,8,6,1.5,'#6b3c2c');
+  const wv=Math.sin(time*7.5+(o.x||0)*.04)*4.5;
+  // Wild high-tied jet-black flowing ponytail streaming behind head
+  path([[-11,-14],[-26,-20+wv*.4],[-44,-12+wv],[-52,-1+wv*1.1],[-38,2+wv*.8],[-45,10+wv],[-29,7+wv*.5],[-15,-4]],'#11131a',ink,1.25);
+  path([[-14,-13],[-28,-16+wv*.4],[-40,-9+wv*.8],[-27,-9+wv*.3]],'#2b3347',null);
+  // Crimson hair tie band
+  path([[-16,-14],[-11,-15],[-10,-9],[-15,-8]],'#b91c28',ink,.95);
+  // Back hair layer behind jaw
+  path([[-15,-6],[-20,10],[-12,18],[-6,10]],'#11131a',ink,1.1);
+  // Sculpted masculine anime jawline & face with cheek cel-shading
+  draw('M-14 -12 Q-6 -24 11 -16 Q17 -10 15 5 L12 13 Q7 19 1 20 L-5 19 Q-12 15 -14 7 Z','#f0c49a',ink,1.25);
+  path([[-14,2],[-12,14],[-4,19],[2,19],[-5,13],[-9,4]],'#d39b70',null);
+  // Fierce sharp anime eyes & nose bridge + confident smirk
+  eye(-2.2,-1.2,-1,expression,true,aw?'#f59e0b':'#1e293b');
+  eye(9.6,-1.6,1,expression,true,aw?'#f59e0b':'#1e293b');
+  line(-7.2,-6.8,1.8,-4.6,2.0,'#11131a');
+  line(5.2,-4.8,13.6,-7.2,2.0,'#11131a');
+  line(4.8,1.2,6.2,6.4,.95,'#9c6644');
+  if(expression===2)draw('M0 12 Q5 9 10 12',null,ink,1.2);
+  else draw('M0 12.2 Q5.5 13.6 10.5 10.6',null,'#6b3828',1.25);
+  // Iconic long straight framing sidelocks dropping past collarbone
+  path([[-14,-8],[-17,6],[-14,26],[-9,22],[-10,4]],'#11131a',ink,1.1);
+  path([[12,-7],[16,7],[13,24],[9,19],[11,3]],'#11131a',ink,1.05);
+  // Layered spiky crown & sharp bangs over brow
+  draw('M-17 -5 L-21 -16 L-12 -22 L-5 -28 L4 -26 L13 -27 L19 -16 L16 -7 L12 -14 L8 -4 L4 -14 L-1 -3 L-6 -14 L-11 -4 Z','#11131a',ink,1.25);
+  // Crisp anime specular hair highlight arc
+  path([[-10,-19],[-2,-23],[8,-21],[4,-18],[-4,-19]],'#475569',null);
   return;
  }
  if(cid==='greenranger'){
@@ -4182,6 +4824,22 @@ function face(hero,o,expression=0,flow=0){
    line(-6,8,9,8,1.5,'#334155');line(-4,12,7,12,1.2,'#334155');
    return;
   }
+  if(o.type==='captain'){
+   // Squad Captain (兵團隊長・鬼角重鎧將): Imperial gold-horned Kabuto helmet + crimson crest + iron demon menpo mask!
+   draw('M-20 8 Q-22 -14 -4 -24 Q14 -26 20 -10 L22 4 L14 14 L-16 14 Z','#1e1b4b',ink,1.45);
+   // Layered neck guard (Shikoro)
+   path([[-20,4],[-24,15],[-10,16],[-14,5]],'#312e81',ink,1.1);
+   path([[-18,9],[-22,19],[-8,20],[-12,10]],'#b91c1c',ink,1.0);
+   // Massive Golden Crescent Horns (Kuwagata)
+   path([[-4,-20],[-22,-42],[-10,-36],[0,-22]],'#facc15',ink,1.2);
+   path([[6,-20],[26,-42],[15,-34],[2,-22]],'#facc15',ink,1.2);
+   oval(1,-21,4.5,4.5,'#dc2626','#facc15',1.2);
+   // Dark iron demon menpo mask & glowing amber eyes
+   path([[-11,2],[14,1],[13,14],[2,19],[-10,13]],'#0f172a',ink,1.15);
+   line(-5,10,9,10,1.4,'#facc15');
+   oval(-3,-3,3.2,2.1,'#fbbf24','#7c2d12',.8);oval(9,-3.5,3.2,2.1,'#fbbf24','#7c2d12',.8);
+   return;
+  }
   if(o.type==='hyoui'){
    // Zenki Hyoui-ju Monster (前鬼・憑依獸妖魔): purple-black horned beast head + glowing yellow eyes
    draw('M-16 6 Q-18 -16 -4 -23 Q10 -26 17 -12 Q19 4 13 15 Q3 21 -9 17 Q-15 13 -16 6 Z','#3b1d5a',ink,1.35);
@@ -4210,12 +4868,26 @@ function face(hero,o,expression=0,flow=0){
  path([[14,-6],[11,3],[12,8],[6,16],[13,10],[15,4]],'#d89d71',null);
  oval(-13,2.5,3.2,4.9,skin,ink,.9);draw('M-14 4Q-15 -1 -12 1L-11 4',null,ink,.65);
  if(boss){
-  // Shishio: charred bandages with glowing red-orange heat cracks when awakened!
-  draw('M-16 -4Q-20 -12 -16 -22Q5 -30 15 -20L18 -6L12 -8L-4 -9Z',aw?'#a88a68':'#e2cdb1',ink,1.3);
-  for(let i=0;i<4;i++)line(-16,-8-i*3.5,15,-12-i*2.5,aw?1.25:.83,aw?'#ff4500':'#544534');
-  draw('M-12 4L14 2L13 12L4 20L-7 16Z',aw?'#9e7f5e':'#dbc6aa',ink,1);
-  for(let i=0;i<4;i++)line(-10+i*1.8,5+i*3.6,13-i,4+i*2.7,aw?1.15:.76,aw?'#ff6a00':'#5c4231');
-  line(-13,-9,1,-21,1.3,aw?'#ffaa00':ink);line(-8,-7,7,-20,.75,aw?'#ff3b00':ink)
+  // Shishio Makoto: Canon full-head mummy bandages + steel forehead plate + exposed burned eye sockets & sinister grin + top hair tuft!
+  const bBase=aw?'#b39270':'#ebe0cc',bSh=aw?'#8a6c4e':'#cfc0a8',bLine=aw?'#ff4500':'#6e5d4b';
+  // Tuft of dark singed hair poking out from top-back of bandages
+  draw('M-12 -22 L-21 -34 L-8 -28 L-6 -38 L3 -27 L11 -33 L10 -22 Z','#1c171a',ink,1.15);
+  // Full mummy-wrapped head contour (covers cheeks, ears, chin, forehead completely!)
+  draw('M-16 -10 Q-18 -25 2 -27 Q16 -25 17 -10 L16 6 L13 13 Q8 19 1 21 Q-8 19 -14 11 L-17 2 Z',bBase,ink,1.35);
+  // Subtle bandage shading on left side
+  path([[-16,-8],[-8,-8],[-10,10],[0,20],[-13,11],[-17,2]],bSh,null);
+  // Overlapping diagonal mummy wrap lines across head & lower face
+  for(let i=0;i<4;i++)line(-16,-14-i*3.2,16,-17-i*2.5,aw?1.15:.85,bLine);
+  for(let i=0;i<3;i++)line(-14,6+i*4.2,14,4+i*3.8,aw?1.15:.85,bLine);
+  line(-13,-21,4,-7,1.0,bLine);line(-6,-24,13,-9,.9,bLine);
+  // Iconic dark-steel riveted forehead band (鐵製額帶)
+  path([[-16,-15],[16,-17],[16,-10],[-16,-8]],'#2a303c',ink,1.15);
+  line(-14,-13,14,-15,1.0,'#64748b');
+  oval(-9,-11.8,1.2,1.2,'#94a3b8',null);oval(1,-12.5,1.2,1.2,'#94a3b8',null);oval(10,-13.2,1.2,1.2,'#94a3b8',null);
+  // Exposed dark-scarred eye slit & grimacing mouth opening through the bandages
+  path([[-11,-3],[14,-4.5],[14,3.5],[-11,4.5]],'#3d2722',ink,.95);
+  path([[-5,10],[10,9.2],[9,15],[-4,15.5]],'#4a2c26',ink,.9);
+  line(-3,12.2,8,11.6,1.3,'#f8fafc');
  }else if(ninja){
   draw('M-17 9Q-26 -7 -14 -20Q-6 -30 10 -21L18 -14L17 -2L12 -6L-8 -4L-11 8Z',pal[1],ink,1.4);
   path([[-18,-12],[16,-16],[17,-8],[-17,-5]],pal[3],ink,.94);
@@ -4323,14 +4995,20 @@ function trouser(x,y,tx,ty,fold,cid,far,aw=false){
   shoe(tx,ty,ang,'killua');return;
  }
  if(cid==='shishio'){
-  // 7. Shishio: Full mummified bandaged legs (glowing red heat cracks when awakened!)
-  const base=aw?(far?'#8f7255':'#a88a68'):(far?'#c2ae93':'#dfd0b8');
-  path([[x-7.5,y-2],[x+7.5,y-3],[knee+7,ky],[tx+6,ty-5],[tx-6,ty-5],[knee-7,ky+1]],base,ink,1.35);
-  for(let i=0;i<5;i++){
-   const u=i/4,lx=lerp(x,tx,u),ly=lerp(y,ty-6,u);
-   line(lx-6,ly-2,lx+6,ly+2,aw?1.35:.95,aw?'#ff4500':'#6b5542');
+  // 7. Shishio: Full mummified bandaged legs with crisp criss-cross wraps + dark combat boots!
+  const base=aw?(far?'#917254':'#b39270'):(far?'#cfc0a8':'#ebe0cc');
+  const sh=aw?'#6e523a':'#b8a78e',wCol=aw?'#ff4500':'#6e5d4b';
+  path([[x-7.4,y-2],[x+7.4,y-3],[knee+6.8,ky],[tx+5.6,ty-6],[tx-5.6,ty-6],[knee-6.8,ky+1]],base,ink,1.35);
+  path([[x-5.5,y],[knee-4.5,ky],[tx-4.5,ty-6],[tx-1.5,ty-6],[knee-1,ky],[x-1.5,y]],sh,null);
+  for(let i=0;i<6;i++){
+   const u=i/5,lx=lerp(x,tx,u),ly=lerp(y+2,ty-8,u);
+   line(lx-6,ly-2.5,lx+6,ly+2.2,aw?1.25:.9,wCol);
+   if(i%2===0)line(lx+5.5,ly-2,lx-5.5,ly+2,.65,aw?'#ff9800':'#94826d');
   }
-  shoe(tx,ty,ang,'dark');return;
+  // Dark shin-boot cuff
+  path([[tx-6.2,ty-14],[tx+6.2,ty-14],[tx+5.8,ty-5],[tx-5.8,ty-5]],'#1c191c',ink,1.05);
+  line(tx-5.5,ty-13,tx+5.5,ty-13,1.2,'#991b1b');
+  shoe(tx,ty,ang,'saito_boot');return;
  }
  if(cid==='zenki'){
   // 11. Zenki: Dark purple bodysuit legs + crimson-gold knee/shin armor + golden war-boots!
@@ -4375,7 +5053,7 @@ function trouser(x,y,tx,ty,fold,cid,far,aw=false){
  // Bespoke Hakama / Traditional Trousers for Kenshin, Hiko, Sojiro, Saito(Awakened), Anji, Kurogasa & minions
  const palMap={
   kenshin:{sh:'#a18e78',b:far?'#d4c2a3':'#f3e3c6',lt:'#fff6e3',shoe:'white'},
-  hiko:{sh:'#9e9384',b:far?'#c7bdb0':'#e2d8c8',lt:'#fff8eb',shoe:'geta'},
+  hiko:{sh:'#0c0e14',b:far?'#141722':'#1d2130',lt:'#475569',shoe:'saito_boot'},
   sojiro:{sh:'#142033',b:far?'#1e304a':'#2b4569',lt:'#6da1d4',shoe:'white'},
   saito:{sh:'#101b30',b:far?'#17284a':'#1e3a6e',lt:'#60a5fa',shoe:'white'},
   anji:{sh:'#3a2518',b:far?'#4a3020':'#66452e',lt:'#a37552',shoe:'geta'},
@@ -4390,6 +5068,9 @@ function trouser(x,y,tx,ty,fold,cid,far,aw=false){
  if(cid==='anji'){
   // White monk shin wraps
   path([[tx-7,ty-13],[tx+7,ty-13],[tx+6.5,ty-5],[tx-6.5,ty-5]],'#f1ece1',ink,.9);
+ }else if(cid==='hiko'){
+  // Dark olive-tan ankle cuff above sleek black shin-boots
+  path([[tx-7.5,ty-13],[tx+7.5,ty-13],[tx+6.8,ty-7],[tx-6.8,ty-7]],'#5c5340',ink,.9);
  }else if(cid==='kurogasa'){
   // Crimson hem trim
   line(tx-10,ty-6,tx+9,ty-5,1.5,aw?'#c084fc':'#991b1b');
@@ -4422,6 +5103,58 @@ function zenkiArm(sx,sy,hx,hy,un,far=false){
  }
  ctx.restore()
 }
+function hikoArm(sx,sy,hx,hy,far=false){
+ const a=Math.atan2(hy-sy,hx-sx),l=Math.max(9,Math.hypot(hx-sx,hy-sy)-3);
+ place(sx,sy,1,a);
+ // Muscular bare upper/mid arm with cel-shaded contour
+ path([[-1,-7.2],[l*.55,-7.6],[l,-5.4],[l+1,5.2],[l*.55,6.8],[-1,6.6]],far?'#cf9a70':'#efc096',ink,1.22);
+ path([[l*.22,1.6],[l*.62,2.4],[l*.8,5.2],[l*.45,6.2]],'#c4875c',null);
+ line(l*.32,-4.6,l*.56,-4.2,1.1,'#fce2c8');
+ // Flared crimson short kimono sleeve at shoulder
+ path([[-4,-9.5],[l*.38,-10.5],[l*.44,-6.5],[l*.40,9.5],[-4,8.5]],far?'#7d151d':'#a81c26',ink,1.25);
+ path([[-2,3.5],[l*.38,2.2],[l*.38,8.5],[-2,7.5]],'#680f16',null);
+ line(l*.08,-6.8,l*.34,-7.4,1.0,'#dc3842');
+ // Sleek black forearm bracer / fingerless gauntlet with trim
+ path([[l*.54,-6.2],[l+1,-5.4],[l+1,5.2],[l*.54,6.0]],far?'#11131a':'#1c202c',ink,1.15);
+ line(l*.56,-5.8,l*.56,5.6,1.3,'#475569');
+ line(l*.66,-3.2,l*.92,-2.8,.95,'#475569');
+ ctx.restore()
+}
+function shishioArm(sx,sy,hx,hy,aw=false,far=false){
+ const a=Math.atan2(hy-sy,hx-sx),l=Math.max(8,Math.hypot(hx-sx,hy-sy)-3);
+ place(sx,sy,1,a);
+ const base=aw?(far?'#967758':'#b39270'):(far?'#cfc1aa':'#e8dcc8');
+ const wrapCol=aw?'#ff4500':'#6e5d4b';
+ // Full mummified bandaged arm from shoulder to wrist (NO kimono sleeve!)
+ draw('M0 -7.2Q-6.5 -7.2 -6.5 0Q-6.5 6.8 0 7.2',base,ink,1.25);
+ path([[-2,-7.2],[l*.5,-7.5],[l,-5.4],[l+1,5.2],[l*.5,6.8],[-2,6.8]],base,ink,1.22);
+ path([[0,3.2],[l*.6,4.6],[l,3.2],[l*.45,6.2]],aw?'#75593f':'#bfb097',null);
+ // Crisp diagonal overlapping mummy bandage wraps
+ for(let i=0;i<5;i++){
+  const bx=l*(.12+i*.19);
+  line(bx-2.5,-6.4,bx+3.5,5.8,aw?1.25:.92,wrapCol);
+  if(i%2===0)line(bx+3,-6.2,bx-2,5.6,.68,aw?'#ff9800':'#94826d');
+ }
+ // Dark fingerless combat leather wrist-wrap / glove base
+ path([[l*.78,-5.5],[l+1,-5.1],[l+1,4.9],[l*.78,5.3]],'#1a1618',ink,1.05);
+ line(l*.8,-4.8,l*.8,4.8,1.1,'#991b1b');
+ ctx.restore()
+}
+function fittedArm(sx,sy,hx,hy,col,shCol,cuffCol,trimCol,far=false){
+ const a=Math.atan2(hy-sy,hx-sx),l=Math.max(8,Math.hypot(hx-sx,hy-sy)-3);
+ place(sx,sy,1,a);
+ draw('M0 -7.4Q-6.5 -7.4 -6.5 0Q-6.5 6.8 0 7.4',far?shCol:col,ink,1.25);
+ path([[-2,-7.4],[l*.5,-7.6],[l,-5.6],[l+1,5.4],[l*.5,6.9],[-2,6.9]],far?shCol:col,ink,1.22);
+ path([[0,3.2],[l*.6,4.5],[l,3.4],[l*.45,6.3]],shCol,null);
+ if(cuffCol){
+  path([[l*.76,-5.8],[l+1,-5.4],[l+1,5.2],[l*.76,5.6]],cuffCol,ink,1.0);
+ }
+ if(trimCol){
+  line(l*.76,-5.5,l*.76,5.4,1.5,trimCol);
+  line(l*.86,-5.3,l*.86,5.2,1.0,trimCol);
+ }
+ ctx.restore()
+}
 function bareArm(sx,sy,hx,hy,far=false){
  const a=Math.atan2(hy-sy,hx-sx),l=Math.max(6,Math.hypot(hx-sx,hy-sy)-4);
  place(sx,sy,1,a);
@@ -4443,10 +5176,10 @@ function sleeve(sx,sy,hx,hy,pal,far=false){
  for(let i=0;i<3;i++)line(l*.6+i*1.35,8,l*.7+i*1.15,5,.52,ink);
  ctx.restore()
 }
-function hand(x,y,a){
+function hand(x,y,a,glove=false){
  place(x,y,1,a);
- draw('M-4 1Q-5 -5 0 -5L4 -3L5 0L3 4L-3 4Z','#f1ceab',ink,1.12);
- draw('M-3 0L2 -1L4 0M-2 1L-2 3M1 1L1 3',null,ink,.62);ctx.restore()
+ draw('M-4 1Q-5 -5 0 -5L4 -3L5 0L3 4L-3 4Z',glove?'#1c1a20':'#f1ceab',ink,1.12);
+ draw('M-3 0L2 -1L4 0M-2 1L-2 3M1 1L1 3',null,glove?'#64748b':ink,.62);ctx.restore()
 }
 function defaultPose(o,hero,still=false){
  const walking=!still&&o.walk!==0,step=walking?Math.sin(o.walk):0;
@@ -4461,7 +5194,16 @@ function defaultPose(o,hero,still=false){
    if(hero&&held.guard)Object.assign(p,{lean:.13,bend:8,angle:-1.43,hand:25,hy:-52,arm:1});
    if(o.atk>0){
     let t=clamp(1-o.atk/(o.atkMax||.26),0,1),u=mix(t,.06,.66),f=sine(t);
-    Object.assign(p,{lean:.09+.34*f,bend:6*f,angle:o.chain===2?.64-2.18*u:-1.83+2.36*u,hand:14+26*f,hy:-49-15*f,legs:9*f,arm:f});
+    const isHiko=(o.pvpChar||heroChar)==='hiko';
+    if(isHiko&&(o.kind==='dual'||o.kind==='spin')){
+     // Low commanding Hiten Mitsurugi-ryu Battojutsu follow-through stance!
+     Object.assign(p,{lean:.36+.22*f,bend:11*f,angle:-.18-1.45*u,hand:20+28*f,hy:-44-10*f,legs:14*f,arm:f});
+    }else if(isHiko){
+     // Broad sweeping Grandmaster sword arc
+     Object.assign(p,{lean:.12+.38*f,bend:7*f,angle:o.chain===2?.82-2.45*u:-2.05+2.65*u,hand:18+28*f,hy:-52-18*f,legs:12*f,arm:f});
+    }else{
+     Object.assign(p,{lean:.09+.34*f,bend:6*f,angle:o.chain===2?.64-2.18*u:-1.83+2.36*u,hand:14+26*f,hy:-49-15*f,legs:9*f,arm:f});
+    }
    }
   }
  }else if(o.dead||o.hit>0||o.z>0){
@@ -4482,6 +5224,42 @@ function figure(o,hero=false,still=false){
  const h2=hero?(p.second?-54:-42-p.arm*9+p.bend):p.arm<0?-76:-44+p.bend;
  ctx.save();ctx.scale(p.swirl||1,1);
  const cid0=charId(o,hero),aw=!!o.awakened;
+ if(cid0==='hiko'&&!aw){
+  // Drawn STRICTLY BEHIND legs & body so Stage 1 shows the exact same black hakama trousers as Stage 2!
+  const cw=still?0:Math.sin(time*6.8+(o.x||0)*.04)*7;
+  const cdash=(o.dash>0||(o.dashT||0)>0)?16:0;
+  ctx.save();
+  // 1) Twin soaring crimson wing-collar ribbons flaring high behind shoulders
+  path([[-8,sy-6],[-28-cdash,sy-26+cw*.5],[-48-cdash,sy-34+cw],[-34-cdash,sy-16+cw*.6],[-14,sy+2]],'#b91c28',ink,1.3);
+  path([[4,sy-6],[18,sy-24-cw*.4],[32,sy-30-cw*.7],[22,sy-12-cw*.3],[8,sy+2]],'#9e1b24',ink,1.25);
+  // 2) Flowing slate-blue-grey shadowed cloak underside trailing behind his back (never covering legs like a skirt!)
+  path([[-10,sy-2],[-44-cdash,hip+10+cw],[-60-cdash,hip+38+cw*1.2],[-26-cdash,hip+42+cw*.6],[-8,hip+20],[8,sy-2]],'#4b506b',ink,1.35);
+  path([[-24-cdash,hip+14+cw*.5],[-50-cdash,hip+34+cw],[-30-cdash,hip+39+cw*.6],[-14,hip+20]],'#33384d',null);
+  // 3) Sweeping bright-white outer cloak billowing backward with bold crimson trim & cel folds
+  path([[-12,sy-4],[-42-cdash,hip+2+cw*.8],[-56-cdash,hip+32+cw*1.1],[-30-cdash,hip+38+cw*.7],[-14,hip+14]],'#f8fafc',ink,1.35);
+  path([[-56-cdash,hip+32+cw*1.1],[-48-cdash,hip+24+cw],[-26-cdash,hip+34+cw*.7],[-30-cdash,hip+39+cw*.7]],'#b91c28',ink,1.0);
+  line(-26-cdash,hip+6+cw*.4,-42-cdash,hip+28+cw*.8,1.1,'#cbd5e1');
+  ctx.restore();
+ }else if(cid0==='aoshi'&&!aw){
+  // Aoshi's iconic long tailored navy-black coat tails drawn strictly BEHIND legs!
+  const cw=still?0:Math.sin(time*6.2+(o.x||0)*.04)*5.5;
+  const cdash=(o.dash>0||(o.dashT||0)>0)?14:0;
+  ctx.save();
+  path([[-10,sy-2],[-34-cdash,hip+10+cw*.6],[-44-cdash,hip+42+cw],[-18-cdash,hip+44+cw*.5],[-4,hip+26],[10,hip+18]],'#172236',ink,1.35);
+  path([[-20-cdash,hip+14+cw*.4],[-38-cdash,hip+38+cw*.9],[-20-cdash,hip+41+cw*.5],[-10,hip+24]],'#0f172a',null);
+  line(-28-cdash,hip+39+cw*.8,-16-cdash,hip+41+cw*.5,1.2,'#64748b');
+  ctx.restore();
+ }else if(cid0==='kurogasa'){
+  // Kurogasa (Udō Jin-e): Billowing black cloak + iconic long streaming crimson scarf behind legs!
+  const cw=still?0:Math.sin(time*7.0+(o.x||0)*.04)*7;
+  const cdash=(o.dash>0||(o.dashT||0)>0)?16:0;
+  ctx.save();
+  path([[-10,sy-2],[-40-cdash,hip+8+cw*.7],[-54-cdash,hip+38+cw*1.1],[-22-cdash,hip+40+cw*.6],[-6,hip+18]],aw?'#261438':'#16131c',ink,1.35);
+  // Iconic streaming crimson neck scarf (紅圍巾)
+  path([[-8,sy-4],[-34-cdash,sy+4+cw*.8],[-56-cdash,sy+14+cw*1.2],[-48-cdash,sy+20+cw*1.1],[-28-cdash,sy+12+cw*.7],[-8,sy+3]],'#b91c1c',ink,1.15);
+  line(-14,sy+1,-46-cdash,sy+14+cw*1.1,1.1,'#ef4444');
+  ctx.restore();
+ }
  const hasScabbard=['kenshin','kurogasa','saito','sojiro','shishio','hiko'].includes(cid0);
  if(hasScabbard&&!p.second&&!p.draw){
   const scCol=cid0==='kenshin'?'#976344':cid0==='kurogasa'?'#3b2a4a':cid0==='saito'?'#4a5c73':cid0==='sojiro'?'#6c97bd':'#7a261e';
@@ -4504,7 +5282,11 @@ function figure(o,hero=false,still=false){
   :minatoKcm?['#facc15','#eab308','#fef08a','#1c1917','#fde047']
   :pal;
  if(cid==='zenki')zenkiArm(sx-10,sy,a2,h2,aw,true);
- else if(hikoBare||anjiBare)bareArm(sx-10,sy,a2,h2,true);
+ else if(cid==='hiko')hikoArm(sx-10,sy,a2,h2,true);
+ else if(cid==='shishio')shishioArm(sx-10,sy,a2,h2,aw,true);
+ else if(cid==='anji')bareArm(sx-10,sy,a2,h2,true);
+ else if(cid==='aoshi'&&!aw)fittedArm(sx-10,sy,a2,h2,'#1c2a3e','#111a29','#0f172a','#64748b',true);
+ else if(cid==='saito'&&!aw)fittedArm(sx-10,sy,a2,h2,'#1b2636','#101824','#141d2b','#e6bd5c',true);
  else sleeve(sx-10,sy,a2,h2,armPal,true);
  if(p.second&&cid==='kenshin')sword(a2,h2,p.secondAngle,50,true);
  else if(cid==='aoshi'){
@@ -4515,7 +5297,7 @@ function figure(o,hero=false,still=false){
    ctx.restore();
   }
  }
- hand(a2,h2,0);
+ hand(a2,h2,0,cid==='shishio'||cid==='hiko');
  if(aw&&cid==='anji'){
   // Magma gauntlet on back fist
   oval(a2,h2,7.5,7.5,'#b91c1c','#fb923c',1.4);
@@ -4525,19 +5307,34 @@ function figure(o,hero=false,still=false){
   line(a2,h2,a2+11,h2-5,1.8,'#38bdf8');line(a2,h2,a2+12,h2,1.6,'#ffffff');line(a2,h2,a2+10,h2+5,1.8,'#38bdf8');
  }
  place(0,hip,1,angle);
- path([[-10,-34],[9,-34],[15,-30],[14,-15],[17,0],[9,6],[-3,4],[-17,6],[-14,-6],[-17,-25]],pal[0],ink,1.46);
- path([[-14,-27],[-6,-13],[-10,-13],[0,-6],[-15,-4]],pal[1],null);
- path([[-11,-31],[-1,-18],[12,-32],[15,-26],[1,-8],[-5,-13]],pal[1],null);
- path([[-9,-35],[0,-15],[11,-34],[6,-36],[0,-23],[-4,-35]],'#fff0d4',ink,.9);
- line(-7,-28,-1,-16,.58);line(9,-31,.5,-15,.64);
- line(-13,-28,-8,-20,1.3,pal[2]);line(-11,-10,-3,-6,.8,pal[2]);
- path([[-15,-6],[-1,-4],[15,-6],[16,1],[0,3],[-15,0]],pal[3],ink,1.26);
- line(-13,-3,14,-1,.83,pal[4]);line(4,0,12,-5,.68,pal[4]);
- path([[-6,-5],[-1,-4],[0,0],[-5,1],[-8,-2]],pal[3],ink,.85);
- if(cid==='kenshin'&&aw){
-  // Battosai loosened crimson battle sash fluttering behind waist
-  path([[-14,-5],[-34,-12],[-44,-4],[-31,-1],[-39,6],[-15,1]],'#dc2626',ink,1.1);
-  line(-16,-4,-36,-6,1.1,'#fca5a5');
+ if(cid!=='shishio'&&cid!=='hiko'&&cid!=='aoshi'&&cid!=='saito'&&cid!=='anji'&&cid!=='sojiro'&&cid!=='kurogasa'){
+  path([[-10,-34],[9,-34],[15,-30],[14,-15],[17,0],[9,6],[-3,4],[-17,6],[-14,-6],[-17,-25]],pal[0],ink,1.46);
+  path([[-14,-27],[-6,-13],[-10,-13],[0,-6],[-15,-4]],pal[1],null);
+  path([[-11,-31],[-1,-18],[12,-32],[15,-26],[1,-8],[-5,-13]],pal[1],null);
+  path([[-9,-35],[0,-15],[11,-34],[6,-36],[0,-23],[-4,-35]],'#fff0d4',ink,.9);
+  line(-7,-28,-1,-16,.58);line(9,-31,.5,-15,.64);
+  line(-13,-28,-8,-20,1.3,pal[2]);line(-11,-10,-3,-6,.8,pal[2]);
+  path([[-15,-6],[-1,-4],[15,-6],[16,1],[0,3],[-15,0]],pal[3],ink,1.26);
+  line(-13,-3,14,-1,.83,pal[4]);line(4,0,12,-5,.68,pal[4]);
+  path([[-6,-5],[-1,-4],[0,0],[-5,1],[-8,-2]],pal[3],ink,.85);
+ }
+ if(cid==='kenshin'){
+  // Canon Himura Kenshin: Crisp crimson kimono + white juban under-collar + white cloth obi sash!
+  path([[-15,-34],[15,-34],[15,-4],[-15,-4]],'#b82b1d',ink,1.35);
+  path([[-14,-28],[-6,-14],[-13,-5],[-5,-5],[0,-14],[-10,-31]],'#7d1a12',null);
+  path([[14,-28],[6,-14],[13,-5],[5,-5],[2,-14],[10,-31]],'#7d1a12',null);
+  // Crisp white inner kimono collar (白襦袢) + crossed red lapels
+  path([[-8,-35],[0,-17],[8,-35],[4,-36],[0,-24],[-4,-36]],'#f8f5ef',ink,.95);
+  line(-9,-34,0,-16,1.2,ink);line(9,-34,0,-16,1.2,ink);
+  // Crisp white obi sash tied neatly at waist
+  path([[-15,-6],[15,-6],[16,2],[-15,2]],'#f4efe4',ink,1.2);
+  line(-13,-2,14,-2,.9,'#cbd5e1');
+  oval(0,-2,3.4,2.8,'#ffffff',ink,.9);
+  if(aw){
+   // Battosai loosened crimson battle sash fluttering behind waist
+   path([[-14,-5],[-34,-12],[-44,-4],[-31,-1],[-39,6],[-15,1]],'#dc2626',ink,1.1);
+   line(-16,-4,-36,-6,1.1,'#fca5a5');
+  }
  }else if(cid==='minato'){
   if(aw){
    // Nine-Tails Chakra Mode (KCM): radiant golden chakra cloak + 6 black Six-Paths magatama collar + black flame hem
@@ -4553,83 +5350,108 @@ function figure(o,hero=false,still=false){
    path([[-11,-34],[11,-34],[13,-24],[-13,-24]],'#fff7e4',ink,1.1);
   }
  }else if(cid==='kurogasa'){
-  if(aw){
-   // Tattered shadow-purple demon coat with jagged tails
-   path([[-19,-32],[14,-32],[19,-6],[29,22],[16,10],[10,24],[0,13],[-12,25],[-20,11],[-31,22],[-22,-8]],'#271638',ink,1.35);
-   line(-16,-24,13,-24,1.8,'#c084fc');line(-14,-12,14,-12,1.2,'#9333ea');
-  }else{
-   path([[-19,-32],[14,-32],[18,-8],[24,16],[10,12],[0,19],[-14,13],[-26,18],[-21,-8]],'#1e1826',ink,1.3);
-   line(-15,-24,12,-24,1.6,'#8e2720');
-  }
+  // Canon Udō Jin-e (黑笠): Dark black-charcoal kimono + iconic wrapped crimson neck scarf + dark obi!
+  const kCol=aw?'#261438':'#1c1824',kSh=aw?'#140a21':'#0f0c14';
+  path([[-15,-34],[15,-34],[15,2],[-15,2]],kCol,ink,1.35);
+  path([[-14,-28],[-5,-14],[-13,-4],[-4,-4],[1,-14],[-9,-32]],kSh,null);
+  path([[-8,-34],[0,-17],[8,-34]],'#cbd5e1',ink,.85);
+  // Wrapped crimson scarf collar (紅圍巾)
+  path([[-15,-36],[15,-36],[16,-27],[-16,-27]],'#b91c1c',ink,1.2);
+  line(-12,-31,12,-32,1.1,'#ef4444');
+  // Dark waist obi
+  path([[-15,-5],[15,-5],[16,3],[-15,3]],aw?'#4c1d95':'#2d2438',ink,1.15);
  }else if(cid==='aoshi'){
   if(aw){
-   // Coat-off! Sleek dark-navy Oniwabanshu ninja inner suit + cyan-silver strap
-   path([[-14,-34],[14,-34],[14,2],[-14,2]],'#111827',ink,1.3);
-   line(-12,-32,12,-2,2.4,'#38bdf8');line(12,-32,-12,-2,1.6,'#94a3b8');
-   path([[-15,-5],[15,-5],[15,2],[-15,2]],'#0284c7',ink,1.05);
+   // Coat-off! Sleek dark-navy Oniwabanshu shinobi sleeveless vest + crisp silver-cyan trim
+   path([[-15,-34],[15,-34],[14,3],[-14,3]],'#111827',ink,1.35);
+   path([[-8,-34],[0,-18],[8,-34]],'#cbd5e1',ink,.9);
+   line(-12,-32,12,-2,2.2,'#38bdf8');line(12,-32,-12,-2,1.5,'#94a3b8');
+   path([[-15,-5],[15,-5],[15,3],[-15,3]],'#0284c7',ink,1.1);
   }else{
-   path([[-17,-34],[15,-34],[19,-6],[26,26],[10,20],[-2,27],[-18,22],[-27,26],[-20,-8]],'#1c2a3e',ink,1.35);
-   path([[-11,-34],[-3,-12],[5,-12],[12,-34],[14,-24],[6,-8],[-5,-8],[-14,-24]],'#334a6b',ink,.95);
-   line(-12,-32,-4,-10,1.4,'#d9b468');line(12,-32,4,-10,1.4,'#d9b468');
+   // Canon Shinomori Aoshi: Tailored navy-black coat open over light-grey martial vest + tall standing collar!
+   path([[-16,-34],[16,-34],[15,3],[-15,3]],'#1c2a3e',ink,1.35);
+   // Crisp light-grey/silver inner vest showing cleanly down the center
+   path([[-7,-34],[7,-34],[6,1],[-6,1]],'#cbd5e1',ink,.95);
+   line(0,-32,0,0,.9,'#64748b');
+   // Iconic tall high-standing coat collar
+   path([[-14,-39],[-7,-34],[7,-34],[14,-39],[12,-29],[-12,-29]],'#152033',ink,1.2);
+   // Folded coat lapels with subtle trim
+   path([[-15,-34],[-6,-12],[-11,-8],[-17,-26]],'#243652',ink,1.0);
+   path([[15,-34],[6,-12],[11,-8],[17,-26]],'#243652',ink,1.0);
+   path([[-15,-4],[15,-4],[15,3],[-15,3]],'#0f172a',ink,1.15);
   }
  }else if(cid==='saito'){
   if(aw){
-   // Police coat removed! White sleeveless keikogi + Shinsengumi blue sash
-   path([[-15,-34],[15,-34],[15,-3],[-15,-3]],'#f8fafc',ink,1.3);
-   path([[-9,-34],[0,-16],[9,-34]],'#ebd0b0',ink,.9);
+   // Canon Saito (Coat-off / Shinsengumi mode): White keikogi + Shinsengumi pale-blue sash with white danda-ra trim!
+   path([[-15,-34],[15,-34],[15,2],[-15,2]],'#f8fafc',ink,1.35);
+   path([[-8,-34],[0,-17],[8,-34]],'#ebd0b0',ink,.9);
    line(-11,-28,-2,-14,1.1,'#94a3b8');line(11,-28,2,-14,1.1,'#94a3b8');
-   path([[-16,-6],[16,-6],[16,3],[-16,3]],'#1e3a8a',ink,1.15);
-   line(-14,-2,14,-2,1.3,'#facc15');
+   path([[-16,-6],[16,-6],[16,3],[-16,3]],'#2563eb',ink,1.15);
+   // Iconic Shinsengumi white danda-ra triangle pattern on sash
+   for(let i=-12;i<=12;i+=6)path([[i,-5],[i+3,-1],[i+6,-5]],'#ffffff',null);
   }else{
-   path([[-15,-34],[15,-34],[16,-4],[-15,-4]],'#1b2636',ink,1.35);
-   path([[-8,-37],[8,-37],[9,-31],[-9,-31]],'#faf4e6',ink,1.05);
-   path([[-16,-34],[-7,-34],[-7,-30],[-16,-30]],'#e6bd5c',ink,.9);
-   path([[7,-34],[16,-34],[16,-30],[7,-30]],'#e6bd5c',ink,.9);
-   for(let i=0;i<4;i++){oval(-2,-27+i*5.5,1.4,1.4,'#f0cf7b',null);oval(6,-27+i*5.5,1.4,1.4,'#f0cf7b',null)}
+   // Canon Meiji Police Officer Saito: Dark navy double-breasted tunic + crisp white standing collar + gold epaulettes & buttons + black leather belt!
+   path([[-15,-34],[15,-34],[16,2],[-15,2]],'#1a2436',ink,1.35);
+   path([[-14,-30],[-6,-12],[-14,0],[-8,0],[-2,-14],[-10,-30]],'#101824',null);
+   path([[-8,-38],[8,-38],[9,-31],[-9,-31]],'#faf6ee',ink,1.1);
+   path([[-16,-35],[-7,-35],[-7,-31],[-16,-31]],'#e6bd5c',ink,.95);
+   path([[7,-35],[16,-35],[16,-31],[7,-31]],'#e6bd5c',ink,.95);
+   for(let i=0;i<4;i++){oval(-3,-27+i*5.2,1.4,1.4,'#f0cf7b',null);oval(5,-27+i*5.2,1.4,1.4,'#f0cf7b',null)}
+   path([[-16,-5],[16,-5],[16,2],[-16,2]],'#11151c',ink,1.15);
+   rect(-2.5,-4.5,5,5.5,'#e6bd5c');
   }
  }else if(cid==='sojiro'){
-  if(aw){
-   // Blue haori removed! Pure white inner shirt + black hakama sash
-   path([[-14,-34],[13,-34],[15,-5],[-14,-5]],'#f8fafc',ink,1.25);
-   line(-7,-33,0,-18,1,'#cbd5e1');line(8,-33,0,-18,1,'#cbd5e1');
-   path([[-15,-6],[16,-6],[16,3],[-15,3]],'#0f172a',ink,1.15);
-  }else{
-   path([[-14,-34],[13,-34],[16,-5],[-15,-5]],'#7db0d4',ink,1.25);
-   path([[-8,-34],[0,-16],[9,-34]],'#f5f9fc',ink,.9);
-   path([[-15,-6],[16,-6],[16,2],[-15,2]],'#212d3d',ink,1.1);
-  }
+  // Canon Seta Sōjirō: Crisp pale sky-blue kimono + white inner collar + deep navy hakama waist!
+  const topCol=aw?'#f8fafc':'#85b7db',topSh=aw?'#cbd5e1':'#5a8cb5';
+  path([[-14,-34],[13,-34],[15,2],[-14,2]],topCol,ink,1.28);
+  path([[-13,-28],[-5,-14],[-12,-4],[-5,-4],[0,-15],[-9,-31]],topSh,null);
+  path([[-8,-34],[0,-17],[8,-34],[4,-35],[0,-23],[-4,-35]],'#ffffff',ink,.9);
+  line(-8,-33,0,-17,1.0,ink);line(8,-33,0,-17,1.0,ink);
+  path([[-15,-5],[16,-5],[16,3],[-15,3]],'#1e304a',ink,1.15);
  }else if(cid==='anji'){
+  // Canon Yūkyūzan Anji: Sleeveless dark-brown monk vest (or bare muscular chest when awakened) + iconic large wooden Buddhist prayer beads!
   if(aw){
-   // Upper robe burst off! Bare muscular torso + glowing red Myoo markings + prayer beads
-   path([[-17,-34],[17,-34],[15,2],[-15,2]],'#d8a472',ink,1.4);
-   line(-8,-26,-2,-18,1.5,'#9a653d');line(9,-26,3,-18,1.5,'#9a653d');
+   path([[-18,-35],[18,-35],[16,3],[-16,3]],'#d8a472',ink,1.42);
+   line(-9,-26,-2,-18,1.5,'#9a653d');line(9,-26,3,-18,1.5,'#9a653d');
    line(0,-20,0,-4,1.3,'#9a653d');line(-8,-12,8,-12,1.2,'#9a653d');
-   // Glowing crimson Myoo chest markings
    line(-13,-28,-6,-20,2.2,'#dc2626');line(13,-28,6,-20,2.2,'#dc2626');
    line(-10,-15,10,-15,1.6,'#ef4444');
-   path([[-16,-4],[16,-4],[16,4],[-15,4]],'#5c3e2a',ink,1.2);
-   for(let i=0;i<9;i++){
-    const bx=-11+i*2.9,by=-31+Math.sin(i/8*Math.PI)*20;
-    oval(bx,by,3.2,3.2,'#b45309',ink,.95);
-   }
   }else{
-   path([[-14,-34],[14,-34],[16,-6],[-15,-6]],'#5c3e2a',ink,1.35);
-   path([[-11,-34],[0,-14],[11,-34]],'#d8a472',ink,.9);
-   for(let i=0;i<9;i++){
-    const bx=-11+i*2.9,by=-31+Math.sin(i/8*Math.PI)*20;
-    oval(bx,by,3.1,3.1,'#9c5d2d',ink,.95);
-   }
+   // Sleeveless dark monk vest open at chest showing tanned muscular torso
+   path([[-17,-35],[17,-35],[15,3],[-15,3]],'#422e23',ink,1.4);
+   path([[-10,-35],[0,-14],[10,-35]],'#d8a472',ink,1.05);
+   line(0,-28,0,-16,1.1,'#9a653d');
+  }
+  path([[-16,-4],[16,-4],[16,4],[-16,4]],'#e6dfd3',ink,1.15);
+  // Iconic oversized wooden Buddhist prayer beads (大念珠) around neck & chest
+  for(let i=0;i<9;i++){
+   const bx=-11.5+i*2.9,by=-32+Math.sin(i/8*Math.PI)*21;
+   oval(bx,by,3.3,3.3,aw?'#b45309':'#8c4f24',ink,.95);
+   oval(bx-.8,by-.8,1.0,1.0,'#e8b878',null);
   }
  }else if(cid==='shishio'){
-  for(let i=0;i<5;i++)line(-14,-30+i*5.2,14,-27+i*5.2,1.6,aw?'#b39472':'#dfd0b8');
-  if(aw){
-   // Glowing red-orange body-heat cracks under bandages!
-   for(let i=0;i<4;i++)line(-11,-27+i*5.8,11,-25+i*5.8,1.4,'#ff4500');
-   line(-4,-31,2,-10,1.5,'#ffaa00');
+  // Canon Shishio Makoto: 100% FULL-BODY MUMMY BANDAGED MUSCULAR TORSO (NO clothes covering chest/shoulders!) + crimson-gold waist obi!
+  const bBase=aw?'#b39270':'#ebe0cc',bSh=aw?'#8a6c4e':'#cfc0a8',bLine=aw?'#ff4500':'#6e5d4b';
+  // Muscular bandaged torso silhouette
+  path([[-17,-35],[17,-35],[15,-14],[14,3],[-14,3],[-15,-14]],bBase,ink,1.42);
+  // Cel-shaded side contour
+  path([[-16,-33],[-8,-16],[-14,1],[-6,1],[-2,-16],[-10,-33]],bSh,null);
+  // Crisp criss-crossing mummy bandage wraps across chest, shoulders & abs
+  for(let i=0;i<6;i++){
+   const yy=-31+i*5.2;
+   line(-15,yy,15,yy+2.4,aw?1.35:1.0,bLine);
+   if(i%2===0)line(-14,yy+3,14,yy-1.5,.7,aw?'#ff9800':'#94826d');
   }
-  path([[-17,-33],[-6,-33],[-3,-6],[-18,-4]],aw?'#360c0c':'#4a1a1a',ink,1.2);
-  path([[7,-33],[17,-33],[18,-4],[4,-6]],aw?'#360c0c':'#4a1a1a',ink,1.2);
-  for(let i=0;i<3;i++)line(-15,-30+i*3,-6,-13+i*2.7,1.2,aw?'#ff6a00':'#ffbe55');
+  // Diagonal shoulder-to-waist cross-bandages
+  line(-14,-34,12,-7,1.25,bLine);line(14,-34,-12,-7,1.25,bLine);
+  if(aw){
+   // Glowing crimson-orange body-heat cracks radiating through bandages!
+   line(-8,-28,6,-12,1.8,'#ff3b00');line(7,-26,-5,-10,1.5,'#ffaa00');
+  }
+  // Crimson-and-gold waist obi sash (only garment at waist!)
+  path([[-15,-5],[15,-5],[16,3],[-15,3]],'#8f1b1b',ink,1.25);
+  line(-14,-1,14,-1,1.3,'#e5b43c');
+  oval(0,-1,3.2,2.6,'#e5b43c',ink,.9);
  }else if(cid==='killua'){
   path([[-15,-33],[15,-33],[16,-4],[-15,-4]],'#f5f8fc',aw?'#0284c7':ink,1.25);
   if(aw){line(-14,-32,-14,-5,1.5,'#7dd3fc');line(14,-32,14,-5,1.5,'#7dd3fc');}
@@ -4652,18 +5474,35 @@ function figure(o,hero=false,still=false){
    path([[5,3],[15,28],[23,24],[11,3]],'#d92323',ink,1.1);
   }
  }else if(cid==='hiko'){
+  // Sculpted broad-shouldered Crimson Martial Arts Gi (飛天御劍流宗師紅衣)
+  path([[-18,-35],[18,-35],[16,-14],[14,3],[-14,3],[-16,-14]],'#a61c24',ink,1.4);
+  // Cel-shaded torso fabric folds & pectoral shadows
+  path([[-16,-32],[-8,-16],[-14,-2],[-5,-2],[1,-14],[-10,-32]],'#731118',null);
+  path([[16,-32],[8,-15],[14,-2],[6,-2],[3,-14],[12,-32]],'#731118',null);
+  line(-11,-22,10,-20,1.1,'#dc3842');line(-9,-11,9,-10,1.0,'#731118');
+  // Deep V-neck showing tanned muscular chest & collarbone shading
+  path([[-7,-35],[0,-19],[7,-35]],'#efc096',ink,1.05);
+  line(0,-30,0,-21,1.0,'#c4875c');line(-4,-32,-1,-29,.9,'#c4875c');line(4,-32,1,-29,.9,'#c4875c');
+  // Crossed crimson kimono collar lapels
+  path([[-10,-35],[-1,-18],[-4,-16],[-13,-34]],'#b91c28',ink,1.0);
+  path([[10,-35],[0,-18],[3,-16],[13,-34]],'#8f1620',ink,1.0);
+  // Flared black waist hakama guard flaps
+  path([[-15,-5],[-18,5],[-7,4],[-5,-4]],'#141722',ink,1.05);
+  path([[15,-5],[18,5],[7,4],[5,-4]],'#141722',ink,1.05);
+  // Crisp white cloth waist sash (Obi) with center knot
+  path([[-15,-3],[15,-3],[15,3],[-15,3]],'#f8fafc',ink,1.15);
+  path([[-14,1],[14,1],[14,3],[-14,3]],'#cbd5e1',null);
+  oval(0,0,3.8,3.0,'#ffffff',ink,1.0);
+  path([[-3,1],[-9,6],[-6,7],[-1,2]],'#f1f5f9',ink,.85);
+  path([[3,1],[9,6],[6,7],[1,2]],'#f1f5f9',ink,.85);
   if(!aw){
-   path([[-16,-33],[16,-33],[18,4],[-16,4]],'#26201f',ink,1.3);
-   path([[-25,-36],[24,-36],[28,18],[-24,22]],'#efe7d8',ink,1.55);
-   path([[-17,-44],[-6,-32],[12,-32],[19,-42],[14,-25],[-13,-25]],'#f8f3e9',ink,1.4);
-   path([[-16,-2],[16,-2],[16,4],[-15,4]],'#a81d14',ink,1.15);
-   line(-14,-24,-22,12,1.6,'#b3a48c');line(12,-24,20,10,1.6,'#b3a48c');
-  }else{
-   path([[-18,-34],[18,-34],[15,2],[-15,2]],'#e8bd96',ink,1.4);
-   line(-8,-26,-2,-18,1.5,'#b8825a');line(9,-26,3,-18,1.5,'#b8825a');
-   line(0,-20,0,-4,1.3,'#b8825a');line(-8,-12,8,-12,1.2,'#b8825a');
-   path([[-16,-4],[16,-4],[17,6],[-16,6]],'#e8dfd1',ink,1.25);
-   path([[-15,-2],[16,-2],[16,3],[-15,3]],'#a81d14',ink,1.0);
+   // Crisp white-and-crimson cloak shoulder drape & high crimson collar framing shoulders (chest stays visible!)
+   path([[-21,-36],[-10,-36],[-12,-22],[-23,-14]],'#f8fafc',ink,1.25);
+   path([[21,-36],[10,-36],[12,-22],[23,-14]],'#f1f5f9',ink,1.25);
+   line(-12,-35,-14,-20,2.2,'#b91c28');line(12,-35,14,-20,2.2,'#b91c28');
+   // Iconic high crimson collar clasp
+   path([[-15,-38],[-7,-33],[7,-33],[15,-38],[11,-30],[-11,-30]],'#b91c28',ink,1.2);
+   line(-8,-34,8,-34,1.2,'#fca5a5');
   }
  }else if(cid==='greenranger'){
   path([[-15,-33],[15,-33],[16,2],[-15,2]],'#1a7d44',ink,1.3);
@@ -4774,13 +5613,19 @@ function figure(o,hero=false,still=false){
   }
   ctx.restore();
  }else if(cid==='shishio'){
-  sword(hx,hy,p.angle,58);
+  // Canon Mugenjin (無限刃): Serrated saw-tooth blade + roaring crimson-gold flames along the teeth!
+  sword(hx,hy,p.angle,62);
   place(hx,hy,1,p.angle);
-  const cnt=aw?9:6,stepX=aw?6.2:8;
+  // Crisp metallic saw-tooth serrations along cutting edge
+  for(let i=0;i<11;i++){
+   const tx=15+i*5.0;
+   path([[tx,-1.8],[tx+2.4,-4.8],[tx+4.8,-1.8]],'#e2e8f0',ink,.65);
+  }
+  const cnt=aw?10:6,stepX=aw?5.8:8;
   for(let i=0;i<cnt;i++){
-   const fx=14+i*stepX,fy=-(aw?7:3)-Math.sin(time*25+i)*(aw?6.5:4);
-   path([[fx,1],[fx+stepX*.5,fy-(aw?11:6)],[fx+stepX,1]],i%2?'#ff5500e0':'#fde047e0',null);
-   if(aw)path([[fx+1,0],[fx+stepX*.5,fy-4],[fx+stepX-1,0]],'#ffffffcc',null);
+   const fx=14+i*stepX,fy=-(aw?8:4)-Math.sin(time*25+i)*(aw?6.5:3.5);
+   path([[fx,0],[fx+stepX*.5,fy-(aw?11:5.5)],[fx+stepX,0]],i%2?'#ff5500d8':'#fde047d8',null);
+   if(aw)path([[fx+1,-1],[fx+stepX*.5,fy-4],[fx+stepX-1,-1]],'#ffffffcc',null);
   }
   ctx.restore();
  }else if(cid==='saito'){
@@ -4810,7 +5655,46 @@ function figure(o,hero=false,still=false){
    ctx.restore();
   }
  }else if(p.draw)sword(7,hip-1,2.9,48,true);
- else if(!hero&&!o.isBoss&&(o.type==='demon'||o.type==='hyoui')){
+ else if(!hero&&!o.isBoss&&o.type==='captain'){
+  // Flowing crimson commander cape billowing behind + massive 84px Odachi greatsword!
+  ctx.save();
+  const wf=Math.sin(time*9+o.x*.05)*7;
+  path([[-8,-72],[-38,-56+wf],[-46,-14+wf*.8],[-26,-8],[-12,-42]],'#991b1b',ink,1.3);
+  line(-34,-50+wf,-42,-16+wf*.8,2,'#facc15');
+  ctx.restore();
+  sword(hx,hy,p.angle,84);
+  place(hx,hy,1,p.angle);
+  line(14,-1,88,-4,3.6,'rgba(239,68,68,.78)');
+  line(16,-1,86,-4,1.5,'#fde047');
+  ctx.restore();
+ } else if(!hero&&!o.isBoss&&o.type==='archer'){
+  // Curved Japanese Yumi Bow + notched arrow + crimson aim sightline when winding up!
+  place(hx,hy,1,o.wind>0?0:p.angle*.35);
+  ctx.strokeStyle='#92400e';ctx.lineWidth=3.2;ctx.beginPath();ctx.arc(4,0,26,-1.25,1.25);ctx.stroke();
+  ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(12,-24);ctx.lineTo(o.wind>0?-10:6,0);ctx.lineTo(12,24);ctx.stroke();
+  line(o.wind>0?-10:4,0,34,0,2.0,'#fde047');
+  path([[34,-3],[42,0],[34,3]],'#e2e8f0',ink,.9);
+  if(o.wind>0){
+   ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle='rgba(239,68,68,.75)';ctx.lineWidth=1.8;ctx.setLineDash([7,5]);
+   ctx.beginPath();ctx.moveTo(42,0);ctx.lineTo(260,0);ctx.stroke();ctx.setLineDash([]);
+   radialBloom(40,0,14,'#ef4444','rgba(239,68,68,0)');ctx.restore();
+  }
+  ctx.restore();
+ }else if(!hero&&!o.isBoss&&o.type==='spearman'){
+  // Long 88px Crimson-Tasseled Yari Spear!
+  place(hx,hy,1,p.angle);
+  line(-24,0,66,0,3.2,'#78350f');
+  path([[64,-4.5],[90,0],[64,4.5]],'#e2e8f0',ink,1.1);
+  line(58,-2,63,-9,2.4,'#ef4444');line(58,2,63,9,2.4,'#ef4444');
+  if(o.wind>0){ctx.save();ctx.globalCompositeOperation='lighter';radialBloom(84,0,16,'#fde047','rgba(250,204,21,0)');ctx.restore();}
+  ctx.restore();
+ }else if(!hero&&!o.isBoss&&o.type==='bomber'){
+  // Lit Iron Gunpowder Bomb held in hand!
+  place(hx,hy,1,p.angle);
+  ctx.fillStyle='#1e293b';ctx.strokeStyle='#f97316';ctx.lineWidth=1.8;ctx.beginPath();ctx.arc(10,-4,9,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#fde047';ctx.beginPath();ctx.arc(16,-12,3.5+Math.sin(time*24)*1.2,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+ }else if(!hero&&!o.isBoss&&(o.type==='demon'||o.type==='hyoui')){
   place(hx,hy,1,p.angle);
   const cc=o.type==='demon'?'#ef4444':'#e879f9';
   line(2,-4,22,-8,2.4,cc);line(2,0,25,0,2.4,'#ffffff');line(2,4,22,8,2.4,cc);
@@ -4830,9 +5714,13 @@ function figure(o,hero=false,still=false){
   }
  }
  if(cid==='zenki')zenkiArm(sx+9,sy,hx,hy,aw,false);
- else if(hikoBare||anjiBare)bareArm(sx+9,sy,hx,hy,false);
+ else if(cid==='hiko')hikoArm(sx+9,sy,hx,hy,false);
+ else if(cid==='shishio')shishioArm(sx+9,sy,hx,hy,aw,false);
+ else if(cid==='anji')bareArm(sx+9,sy,hx,hy,false);
+ else if(cid==='aoshi'&&!aw)fittedArm(sx+9,sy,hx,hy,'#1c2a3e','#111a29','#0f172a','#64748b',false);
+ else if(cid==='saito'&&!aw)fittedArm(sx+9,sy,hx,hy,'#1b2636','#101824','#141d2b','#e6bd5c',false);
  else sleeve(sx+9,sy,hx,hy,armPal);
- hand(hx,hy,p.angle);
+ hand(hx,hy,p.angle,cid==='shishio'||cid==='hiko');
  ctx.restore()
 }
 function fighter(o,hero=false,ghost=false){
@@ -4840,11 +5728,22 @@ function fighter(o,hero=false,ghost=false){
  const cid=charId(o,hero);
  const ht=o.dead?Math.abs(Math.sin(o.roll))*39:0;
  const z=o.z;
- const sc=cid==='zenki'?(o.awakened?1.24:.76):cid==='hiko'?1.22:cid==='anji'?1.15:(cid==='sojiro'||cid==='killua')?.93:cid==='greenranger'?1.04:1;
+ const sc=cid==='zenki'?(o.awakened?1.24:.76):cid==='hiko'?1.22:o.type==='captain'?1.18:cid==='anji'?1.15:(cid==='sojiro'||cid==='killua')?.93:cid==='greenranger'?1.04:1;
  place(o.x,(o.y||0)-z+ht,sc);
  if(o.fall>0)ctx.globalAlpha*=1-seg(o.fall,.14,.47);
  if(hero&&o.inv>0&&o.hurt>0)ctx.globalAlpha*=.65;
  if(!ghost)oval(0,z-ht,clamp(28-z*.11,7,26),3.8,'#160e0870',null);
+ if(!ghost&&o.type==='captain'&&!o.dead){
+  ctx.save();ctx.strokeStyle='rgba(250,204,21,.72)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.ellipse(0,z-ht,32,8,0,0,tau);ctx.stroke();
+  if(o.wind>0&&o.capAtk==='spin'){
+   const sp=1+.12*Math.sin(time*26);
+   ctx.strokeStyle='rgba(239,68,68,.88)';ctx.lineWidth=2.6;
+   ctx.beginPath();ctx.ellipse(0,z-ht,96*sp,26*sp,0,0,tau);ctx.stroke();
+   ctx.fillStyle='rgba(239,68,68,.14)';ctx.fill();
+  }
+  ctx.restore();
+ }
  if(!ghost&&!hero&&o.wind>0){
   const r=18+12*Math.sin(time*38);
   ctx.save();ctx.globalAlpha=.88;oval(6,-62,r,r,'#ffd84d33','#ffe866',3.2);ctx.restore();
@@ -4867,8 +5766,10 @@ function fighter(o,hero=false,ghost=false){
  ctx.save();ctx.translate(0,-49);ctx.rotate(o.roll||0);ctx.translate(0,49);ctx.scale(o.dir,1);
  figure(o,hero);ctx.restore();
  if(!ghost&&!hero&&!o.dead&&(!cut||cut.kind==='chapter')){
-  rect(-18,-124,36,4.6,ink);rect(-17,-123,34*unit(o.hp/o.max),2.5,o.type==='boss'?gold:paper);
-  if(o.wind>0)txt('！',0,-137,19,'center',red,2.8,paper)
+  const isCap=o.type==='captain',bw=isCap?50:36;
+  rect(-bw*.5,-124,bw,isCap?6:4.6,ink);rect(-bw*.5+1,-123,(bw-2)*unit(o.hp/o.max),isCap?3.6:2.5,o.type==='boss'?gold:isCap?'#f59e0b':paper);
+  if(isCap)txt('【隊長】',0,-132,11,'center','#fde047',2.6,'#450a0a');
+  if(o.wind>0)txt('！',0,isCap?-148:-137,19,'center',red,2.8,paper)
  }
  ctx.restore()
 }
@@ -5852,6 +6753,153 @@ function boot(left,u,near=left){
  for(let j=0;j<8;j++)line(-39+j*3,-47,-34+j*3,-42-j*.44,.75);
  ctx.restore()
 }
+function hikoKuzuryuStoryboard(c){
+ // Full-screen Manga Recreation of Master Hiko's Mortal Dread:
+ // Phase 1 (0.00 ~ 0.27): High-contrast towering Master Hiko looming down with icy killing intent
+ // Phase 2 (0.27 ~ 0.56): Deliberate ~1.4s dramatic pause on the opponent's frozen, wide-eyed horrified expression
+ // Phase 3 (0.56 ~ 0.72): Instant 9-panel simultaneous vital-point blitz (一～九)
+ const t=c.t,d=c.dir,s=Math.min(W,H);
+ if(t<.27){
+  // Phase 1: Towering Master Hiko — stark manga black-and-white contrast so his face, cloak & gaze are 100% unmistakable!
+  const u=seg(t,0,.27),zoom=1.06+out(u)*.18;
+  rect(0,0,W,H,'#090a0e');
+  panel(-2,-2,W+4,H+4,0,(w,h)=>{
+   // Bright stark manga-paper inner burst behind Hiko so dark ink cloak & hair pop cleanly (NO muddy black-on-black!)
+   const bg=ctx.createRadialGradient(w*.5,h*.44,Math.min(w,h)*.08,w*.5,h*.46,Math.hypot(w,h)*.62);
+   bg.addColorStop(0,'#f5f4f0');bg.addColorStop(.52,'#d4d6dc');bg.addColorStop(.82,'#222630');bg.addColorStop(1,'#07080c');
+   ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+   // Dense sharp black manga concentration lines (集中線) crushing inward toward Hiko's eyes
+   rays(w*.5,h*.42,Math.min(w,h)*(.26-.07*out(u)),Math.hypot(w,h),108,'#0a0c12',11);
+   // Towering Master Hiko silhouette + sharp crimson-lined cloak + crisp detailed face
+   const sc=Math.min(w,h)/102*zoom;
+   ctx.save();ctx.translate(w*.5,h*.88);ctx.scale(d*sc,sc);
+   // Billowing white-and-crimson cloak collar wings + broad muscular shoulders
+   path([[-118,40],[-130,-42],[-68,-94],[-22,-60],[22,-60],[68,-94],[130,-42],[118,40]],'#14171f','#f8fafc',2.2);
+   path([[-112,34],[-122,-38],[-64,-88],[-24,-56],[24,-56],[64,-88],[122,-38],[112,34]],'#0c0e14','#dc2626',2.8);
+   path([[-66,-86],[-26,-52],[26,-52],[66,-86],[50,-44],[-50,-44]],'#991b1b','#0a0c10',1.8);
+   // Muscular crimson V-neck torso
+   path([[-38,-48],[38,-48],[32,12],[-32,12]],'#7f1d1d','#0a0c10',1.8);
+   path([[-18,-48],[0,-24],[18,-48]],'#f3d2b3','#0a0c10',1.3);
+   // Crisp high-detail Master Hiko head & cold downward glare
+   ctx.save();ctx.translate(0,-62);ctx.scale(1.95,1.95);
+   face(true,{x:0,pvpChar:'hiko',awakened:true},1,1);
+   ctx.restore();
+   // Icy piercing horizontal eye-glint flash across Hiko's eyes
+   if(u>.22){
+    const ef=out(seg(u,.22,.58));
+    line(-46*ef,-112,46*ef,-112,2.4,'#ffffffdd');
+    line(-26*ef,-112,26*ef,-112,4.4,'#dc2626aa');
+   }
+   ctx.restore();
+   // Clean vertical manga calligraphy strips on left & right (like the iconic manga page!)
+   const k=s*.048;
+   place(d>0?w*.085:w*.915,h*.11,1,-.02);
+   strokeStrip(-k*.74,-k*.48,k*1.48,k*8.1,'#090a0ef2');
+   vertical('這就是真正的比古清十郎',0,k*.22,k*.64,k*.72,'#f8fafc');ctx.restore();
+   place(d>0?w*.91:w*.09,h*.16,1,.02);
+   strokeStrip(-k*.74,-k*.48,k*1.48,k*5.8,'#991b1bf0');
+   vertical('真・九頭龍閃',0,k*.26,k*.74,k*.86,'#ffffff');ctx.restore();
+  },'#f8fafc',3.5);
+ }else if(t<.56){
+  // Phase 2 (~1.4s DRAMATIC PAUSE): Clear, readable horrified/shocked expression on opponent under Master Hiko's looming dread!
+  const u=seg(t,.27,.56),hold=Math.min(1,u*2.8);
+  const slope=Math.min(.075*H,.10*W);
+  rect(0,0,W,H,'#06070a');
+  // Top 34% Looming Strip: Hiko's cold shadowed eyes pressing down from above
+  panel(-2,-3,W+4,H*.34,slope,(w,h)=>{
+   rect(0,0,w,h,'#0b0d13');
+   rays(w*.5,h*.55,Math.min(w,h)*.22,Math.hypot(w,h),64,'#1c2230',7);
+   const sc=Math.min(w,h)/52*(1.04+u*.06);
+   ctx.save();ctx.translate(w*.5,h*1.48);ctx.scale(d*sc,sc);
+   path([[-95,-20],[-105,-78],[-52,-104],[52,-104],[105,-78],[95,-20]],'#11131a','#dc2626',2.2);
+   ctx.save();ctx.translate(0,-66);ctx.scale(1.85,1.85);
+   face(true,{x:0,pvpChar:'hiko',awakened:true},1,1);
+   ctx.restore();
+   line(-40,-116,40,-116,2.0,'#ffffffbb');
+   ctx.restore();
+   // Subtle crimson dread label on top strip
+   const k=s*.042;
+   place(d>0?w*.11:w*.89,h*.5,1,0);
+   strokeStrip(-k*2.4,-k*.68,k*4.8,k*1.36,'#991b1be8');
+   txt('無法防禦・無法迴避',0,k*.06,k*.52,'center','#ffffff');ctx.restore();
+  },'#f8fafc',3.8);
+  // Bottom 66% Main Clear Focus Panel: Opponent's frozen horrified/shocked face — HELD CLEARLY so player can read the fear!
+  panel(-2,H*.34-slope,W+4,H*.66+slope+4,slope,(w,h)=>{
+   // Pale, high-contrast cold-dread manga background (NO dark fog blocking the face!)
+   rect(0,0,w,h,'#eae6df');
+   // Classic vertical manga gloom lines (縦線) ONLY at the very top edge — leaving the face 100% crisp and unobstructed!
+   for(let i=0;i<54;i++){
+    const lx=(i/54)*w,lh=h*(.12+.10*Math.sin(i*3.7));
+    ctx.strokeStyle='rgba(12,15,24,'+(.38+.25*(i%2))+')';ctx.lineWidth=1.4+(i%3)*.5;
+    ctx.beginPath();ctx.moveTo(lx,0);ctx.lineTo(lx,lh);ctx.stroke();
+   }
+   // Subtle frozen micro-tremor (NOT blurry violent shake!) so the horrified expression is crystal clear
+   const tx=Math.sin(u*85)*1.8,ty=Math.cos(u*70)*1.1;
+   ctx.save();ctx.translate(tx,ty);
+   enemyPortrait(w,h,c.still,-d,2,1.34+u*.05);
+   ctx.restore();
+   // Crisp manga cold-sweat drops (冷汗) & shock-ticks around the opponent's temple/head
+   const cx=w*.5,cy=h*.46,r=Math.min(w,h)*.24;
+   for(let k=0;k<3;k++){
+    const sx=cx+(d>0?-1:1)*(r*.85+k*16),sy=cy-r*.38+k*22+u*14;
+    ctx.fillStyle='#ffffff';ctx.strokeStyle='#0f172a';ctx.lineWidth=1.8;
+    ctx.beginPath();ctx.moveTo(sx,sy-11);ctx.quadraticCurveTo(sx+7,sy+3,sx,sy+10);ctx.quadraticCurveTo(sx-7,sy+3,sx,sy-11);ctx.fill();ctx.stroke();
+   }
+   // Radial manga shock lines around outer perimeter only (never crossing the face!)
+   rays(cx,cy,Math.min(w,h)*.34,Math.hypot(w,h),48,'#0f172a55',13);
+   // Quietly locking crimson fatal sightlines in the final third of the pause right before the 9 strikes
+   if(u>.58){
+    const lu=out(seg(u,.58,.96));
+    for(let k=0;k<9;k++){
+     const a=(k/9)*tau+.15,rr=Math.hypot(w,h)*.55;
+     ctx.strokeStyle='rgba(220,38,38,'+(.62*lu)+')';ctx.lineWidth=1.5;
+     ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr);ctx.lineTo(cx+Math.cos(a)*r*1.15,cy+Math.sin(a)*r*.9);ctx.stroke();
+    }
+   }
+   // Crisp vertical manga dread bubble on the side: 「躲不掉……！」
+   if(hold>.45){
+    const k=s*.046;
+    place(d>0?w*.87:w*.13,h*.34,1,.02);
+    strokeStrip(-k*.74,-k*.48,k*1.48,k*5.6,'#090a0ef0');
+    vertical('動不了…必死',0,k*.24,k*.68,k*.82,'#f8fafc');ctx.restore();
+    if(u>.48){
+     const su=out(seg(u,.48,.76));
+     ctx.save();ctx.translate(d>0?w*.14:w*.86,h*.62);ctx.scale(1.35-.35*su,1.35-.35*su);ctx.globalAlpha=su;
+     txt('死',0,0,s*.20,'center','#dc2626',s*.022,'#ffffff');
+     ctx.restore();
+    }
+   }
+  },'#f8fafc',3.8);
+ }else{
+  // Phase 3 (0.56 ~ 0.72): Instant 9-Panel Simultaneous Vital-Point Blitz (一～九)!
+  const u=seg(t,.56,.72),cw=W/3,ch=H/3,gap=Math.max(3,Math.min(W,H)*.009);
+  rect(0,0,W,H,'#090a0d');
+  const shade=style(c.still,false);
+  for(let i=0;i<9;i++){
+   let row=Math.floor(i/3),col=i%3,j=sequence.indexOf(i),f=frameCrops[i],a=clamp((u-j*.078)/.095,-1,8);
+   let h=ch-gap,w=cw-gap,x=col*cw+gap/2,y=row*ch+gap/2;
+   const hot=a>=0&&a<1,lit=a>=0,kick=hot?sine(a):0,zoom=1+(a<0?0:.05)+.095*kick;
+   const n=Math.min(w,h),ang=[-.74,-1.5,.74,-.12,.08,.18,.82,1.44,-.83][i];
+   panel(x,y,w,h,0,()=>{
+    rect(0,0,w,h,hot?'#fff5f5':lit?'#1e1b18':'#121318');
+    if(lit)rays(w*.5,h*.5,n*.22,Math.hypot(w,h),24,hot?'#dc262688':'#ffffff1e',i*9);
+    const sc=n/(f.r*2)*zoom;
+    ctx.save();ctx.translate(w*.5,h*.55);ctx.scale(-d*sc,sc);ctx.translate(-f.x,-f.y);
+    fighter(c.still,false,lit?['#e8e0d8','#2b2522','#5c524b',shade[3],'#b83a2d']:shade);ctx.restore();
+    if(lit){
+     const sw=Math.min(1,a*2.6),len=Math.hypot(w,h)*.74;
+     ctx.save();ctx.translate(w*.5,h*.5);ctx.rotate(ang*d);
+     path([[-len*sw,-n*.045],[len*sw,0],[-len*sw,n*.045]],'#ffffff',null);
+     line(-len*sw,0,len*sw,0,n*.032,'#dc2626');
+     line(-len*sw,0,len*sw,0,n*.014,'#ffffff');
+     ctx.restore();
+     txt(['一','二','三','四','五','六','七','八','九'][j],w*.13,h*.22,n*.24,'center',hot?'#dc2626':'#ffffff',n*.03,ink);
+    }
+    if(hot){ctx.lineWidth=gap*2.6;ctx.strokeStyle='#dc2626';ctx.strokeRect(0,0,w,h)}
+   },'#f8fafc',1.4);
+  }
+ }
+}
 function stepPanel(c){
  let u=seg(c.t,.158,.395),d=c.dir,hit=seg(u,.49,.94),hk=kit(),hc=heroChar;
  const slope=Math.min(.12*W,.15*H),s=Math.min(W,H);
@@ -5918,9 +6966,15 @@ function stepPanel(c){
     for(let i=0;i<10;i++){const a=i*tau/10+u*2.2;line(0,0,Math.cos(a)*98*out(u),Math.sin(a)*60*out(u),5.5,i%2?'#e02f1b':'#ffcf33')}
     glint(0,0,50*out(u),'#ffe875');
    }else if(hc==='hiko'){
-    for(let i=0;i<9;i++){const a=i*tau/9+u*2;line(0,0,Math.cos(a)*96*out(u),Math.sin(a)*58*out(u),5,i%2?'#c4281c':'#ffd25e')}
-    path([[-54,-18],[-18,-36],[12,-14],[-28,12]],'#f5efe4cc',ink,1.5);
-    glint(0,0,46*out(u),'#fff0b8');
+    // 卸披風・天翔龍閃: Sharp flying white-crimson cloak ribbons + razor-thin horizontal vacuum battojutsu flash!
+    for(let i=-2;i<=2;i++){
+     const yy=i*14,len=(110+Math.abs(2-Math.abs(i))*34)*out(u);
+     line(-len,yy,len,yy,i===0?4.5:1.8,i===0?'#ffffff':i%2?'#dc2626':'#cbd5e1');
+    }
+    // Sweeping razor crescent blade arc
+    ctx.fillStyle='#ffffff';
+    ctx.beginPath();ctx.moveTo(-110*out(u),10);ctx.quadraticCurveTo(0,-38*out(u),120*out(u),-4);ctx.quadraticCurveTo(8,-18*out(u),-110*out(u),10);ctx.closePath();ctx.fill();
+    glint(36*out(u),-6,42*out(u),'#ffffff');
    }else{
     oval(0,-10,44,44,'#a31f24aa','#ffcf99',2);
     arc(0,8,58,34,-2.5,.3,8,0,'#4e1b78');
@@ -6243,13 +7297,14 @@ function cutscene(){
  }
  const main=id==='ult'||id==='sky';
  if(main){
+  if(id==='ult'&&heroChar==='hiko'&&t<.72){hikoKuzuryuStoryboard(c);return}
   if(t<(id==='sky'?.158:.15)){cutIn(c);return}
   if(id==='ult'&&t<(heroChar==='kenshin'?.64:.46)){
    if(heroChar==='kenshin')ninePanels(c);
    else heroUltStoryboard(c);
    return;
   }
-  if(id==='sky'&&t<.395){stepPanel(c);return}
+  if(id==='sky'&&t<.395&&heroChar!=='hiko'){stepPanel(c);return}
   cinemaBars(c);
   const when=moves[id].hit;
   if(t<when){
@@ -6542,8 +7597,9 @@ function render(){
    ctx.restore();
   }
   artMotion(true);
-  if((P.superArmor||0)>0){
-   ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(P.x,(P.y||0)-P.z);
+  for(const H of ((coopMode&&P2)?[P,P2]:(P?[P]:[]))){
+   if(!H||(H.superArmor||0)<=0)continue;
+   ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(H.x,(H.y||0)-H.z);
    for(let k=-2;k<=2;k++){
     const fx=k*12,fh=42+24*Math.sin(time*22+k*1.7);
     const g=ctx.createLinearGradient(fx,0,fx,-fh);
@@ -6562,6 +7618,7 @@ function render(){
    txt(p.text,0,0,p.big?21:15,'center',p.col,4.0,ink);
    ctx.restore();
   }
+  if(typeof drawChatBubbles==='function')drawChatBubbles();
   ctx.restore();
   if(skillFlash){
    const u=clamp(skillFlash.t/skillFlash.max,0,1);
@@ -6738,11 +7795,20 @@ $('#bossUltBtn').onclick=triggerDojoBossUlt;
 $('#swap').onclick=changeFoe;$('#slow').onclick=toggleSlow;$('#replay').onclick=replay;
 canvas.addEventListener('pointerdown',()=>{if(mode==='play'&&dialogue)advanceDialogue()});
 window.addEventListener('keydown',e=>{
+ const activeEl=document.activeElement;
+ if(activeEl&&(activeEl.tagName==='INPUT'||activeEl.tagName==='TEXTAREA')){
+  if(activeEl.id==='chatInput'){
+   if(e.code==='Enter'){e.preventDefault();sendChatMessage();return}
+   if(e.code==='Escape'){e.preventDefault();toggleChatBar(false);return}
+  }
+  return;
+ }
  if(e.ctrlKey||e.altKey||e.metaKey)return;
  const code=e.code;
- if(code==='Enter'&&document.activeElement?.tagName!=='BUTTON'){
+ if(code==='Enter'&&activeEl?.tagName!=='BUTTON'){
   if(!e.repeat){
    if(mode==='play'&&dialogue){advanceDialogue();return}
+   if(mode==='play'){e.preventDefault();toggleChatBar(true);return}
    if(mode==='title')reset(false,0);else if(mode!=='play')$('#continue')?.click()
   }
   return
@@ -6766,6 +7832,7 @@ window.addEventListener('keydown',e=>{
  }
 });
 window.addEventListener('keyup',e=>{
+ const ae=document.activeElement;if(ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'))return;
  if(am[e.code]==='slash'&&slashHeld){slashHeld=false;if(P?.chargeT>=.42)releaseChargeSlash();else if(P){P.chargeT=0;P.chargeFull=false;}}
  if(km[e.code]||((lf2Mode||coopMode)&&(e.code==='KeyW'||e.code==='ArrowUp'))){pressed.delete(e.code);syncHolds()}
 });
@@ -6794,6 +7861,7 @@ function pvpCleanup(closeConn=true){
  pvpMode=false;P2=null;pvpGuestHeld={left:false,right:false,up:false,down:false,run:false,guard:false};
  if(typeof hostBgTimer!=='undefined'&&hostBgTimer){clearInterval(hostBgTimer);hostBgTimer=0;}
  if(closeConn){
+  if(typeof stopVoiceChat==='function')stopVoiceChat();
   try{pvpConn?.close()}catch(_){}
   try{pvpPeer?.destroy()}catch(_){}
   pvpConn=null;pvpPeer=null;pvpRole='';pvpRoom='';
@@ -6823,6 +7891,7 @@ function startPvpMatch(role,h1,h2){
  P.isBoss=false;
  time=0;mode='play';modal.hidden=true;app.className='';
  $('#chapter').textContent='雙人連線・'+HERO_KITS[h1].short+' VS '+HERO_KITS[h2].short;
+ if($('#voiceBtn'))$('#voiceBtn').hidden=false;pushChatLine('sys','💬 點右上角 💬 或按 Enter 打字，點 🎙 開啟語音對講！');
  syncHeroUI();resize();cam=530;setCamera(0,true);pvpHud();sound('ult');
  pvpPushPop('對決開始！',530,90,'#facc15',true);
 }
@@ -6974,6 +8043,7 @@ function pvpStepFighter(f,opp,fHeld,dt){
 }
 function pvpUpdate(dt){
  camZoom*=Math.pow(.004,dt);if(camZoom<.001)camZoom=0;
+ if(typeof tickChatBubbles==='function')tickChatBubbles(dt);
  for(const f of fx)f.t-=dt; fx=fx.filter(f=>f.t>0);
  for(const p of popups){p.t-=dt;p.z+=p.vz*dt;p.vz*=Math.pow(.06,dt)} popups=popups.filter(p=>p.t>0);
  if(pvpRole==='host'){
@@ -7082,14 +8152,21 @@ function pvpBindConn(conn,role,myHero){
    enemies=(d.en||[]).map((a,i)=>{
     const eid=a[14]||(i+1),old=prevById.get(eid);
     if(old){
-     old._tx=a[0];old._tz=a[1];old._ty=a[13]||0;old.dir=a[2];old.hp=a[3];old.max=a[4];old.isBoss=!!a[5];old.bossId=a[6];old.bossData=a[5]?waves[wave].boss:null;old.type=a[7];old.awakened=!!a[8];old.dead=!!a[9];old.fall=a[10];old.wind=a[11];old.walk=a[12];
+     old._tx=a[0];old._tz=a[1];old._ty=a[13]||0;old.dir=a[2];old.hp=a[3];old.max=a[4];old.isBoss=!!a[5];old.bossId=a[6];old.bossData=a[5]?waves[wave].boss:null;old.type=a[7];old.awakened=!!a[8];old.dead=!!a[9];old.fall=a[10];old.wind=a[11];old.walk=a[12];old.broken=a[15]||0;
      return old;
     }
-    return {id:eid,index:i,x:a[0],_tx:a[0],z:a[1],_tz:a[1],y:a[13]||0,_ty:a[13]||0,dir:a[2],hp:a[3],max:a[4],isBoss:!!a[5],bossId:a[6],bossData:a[5]?waves[wave].boss:null,type:a[7],awakened:!!a[8],dead:!!a[9],fall:a[10],wind:a[11],walk:a[12],hit:0,roll:0,pose:null,skill:null};
+    return {id:eid,index:i,x:a[0],_tx:a[0],z:a[1],_tz:a[1],y:a[13]||0,_ty:a[13]||0,dir:a[2],hp:a[3],max:a[4],isBoss:!!a[5],bossId:a[6],bossData:a[5]?waves[wave].boss:null,type:a[7],awakened:!!a[8],dead:!!a[9],fall:a[10],wind:a[11],walk:a[12],broken:a[15]||0,hit:0,roll:0,pose:null,skill:null};
    });
+   if(d.pk)pickups=d.pk.map(k=>({x:k[0],y:k[1]||0,kind:k[2],t:k[3]||10}));
    if(d.fx)for(const x of d.fx)burst(x[0],x[1],x[2],x[3],x[4],x[5]);
    if(d.pop)for(const p of d.pop)addPop(p[0],p[1],p[2],p[3],!!p[4]);
-   if(d.sk)for(const [who,sl] of d.sk){const sf=who===1?P:P2;if(sf)castLf2UniqueSkill(sf,sl);}
+   if(d.sk)for(const item of d.sk){
+    const [who,sl]=item;
+    if(who===0&&sl==='ea'){spawnProj({kind:'enemy_arrow',fromEnemy:true,x:item[2],y:item[3]||0,z:48,vx:(item[4]||1)*540,vy:0,dir:item[4]||1,dmg:10,radius:22,max:1.5,col:'#ef4444',pierce:false});sound('slash',1.55);}
+    else if(who===0&&sl==='eb'){spawnProj({kind:'enemy_bomb',fromEnemy:true,x:item[2],y:item[3]||0,z:54,vx:item[4]||0,vy:item[5]||0,vz:320,dir:item[6]||1,dmg:15,radius:72,max:1.3,col:'#f97316',pierce:false});sound('slash',1.1);}
+    else if(who===0&&sl==='cw'){spawnProj({kind:'captain_wave',fromEnemy:true,x:item[2],y:item[3]||0,z:44,vx:(item[4]||1)*440,vy:0,dir:item[4]||1,dmg:13,radius:34,max:1.4,col:'#ef4444',pierce:true});sound('ult',1.1);}
+    else{const sf=who===1?P:P2;if(sf)castLf2UniqueSkill(sf,sl);}
+   }
   }else if(d.t==='in'&&(pvpMode||coopMode)&&pvpRole==='host'){
    const prevG=pvpGuestHeld.guard;
    pvpGuestHeld.left=!!d.l;pvpGuestHeld.right=!!d.r;pvpGuestHeld.up=!!d.u;pvpGuestHeld.down=!!d.dn;pvpGuestHeld.run=!!d.run;pvpGuestHeld.guard=!!d.g;
@@ -7100,6 +8177,8 @@ function pvpBindConn(conn,role,myHero){
    apply(P,d.p1);apply(P2,d.p2);
    if(d.fx)for(const x of d.fx)burst(x[0],x[1],x[2],x[3],x[4],x[5]);
    if(d.pop)for(const p of d.pop)addPop(p[0],p[1],p[2],p[3],!!p[4]);
+  }else if(d.t==='chat'&&d.msg){
+   receiveChatMessage(d.who===2?2:1,String(d.msg).slice(0,48));
   }else if(d.t==='over'&&pvpMode){
    pvpFinish(d.win);
   }
@@ -7118,6 +8197,7 @@ function startCoopStage(role,h1,h2,wIdx=0){
  P2=pvpMakeFighter(250,1,h2);P2.downed=false;
  time=0;mode='play';modal.hidden=true;app.className='lf2';
  $('#chapter').textContent='雙人 LF2 共鬥・'+waves[wave].title;
+ if($('#voiceBtn'))$('#voiceBtn').hidden=false;if(wIdx===0)pushChatLine('sys','💬 點右上角 💬 或按 Enter 打字，點 🎙 開啟語音對講！');
  syncHeroUI();resize();
  if(role==='host')lf2SpawnZone(0);
  cam=260;setCamera(0,true);coopHud();sound('ult');
@@ -7169,6 +8249,17 @@ function coopDoAction(f,a,fHeld){
  }
  if(a==='slash'){
   if(f.atk>.075||f.dash>0)return;
+  const bBoss=enemies.find(e=>e.isBoss&&!e.dead&&(e.broken||0)>0&&Math.abs(e.x-f.x)<125&&Math.abs((e.y||0)-(f.y||0))<56);
+  if(bBoss){
+   const d=Math.sign(bBoss.x-f.x)||f.dir;f.dir=d;
+   f.x=clamp(bBoss.x+d*88,40,worldW-40);f.inv=.7;f.atk=.34;f.atkMax=.34;f.hitDone=true;
+   impactFrameT=.082;slowMo=.22;camZoom=.11;shake=18;
+   bBoss.hp=Math.max(0,bBoss.hp-68);bBoss.broken=0;bBoss.guard=100;bBoss.hit=.55;bBoss.knock=d*260;bBoss.vz=320;bBoss.z=Math.max(1,bBoss.z);
+   if(bBoss.hp<=0){bBoss.dead=true;bBoss.fall=.01;score+=700;}
+   f.ki=clamp(f.ki+30,0,100);
+   pvpPushFx('rift',bBoss.x,56,d,.85,1.5);pvpPushFx('toku_boom',bBoss.x,48,d,.7,1.25);
+   pvpPushPop('⚡ 一閃處決！-68',bBoss.x,bBoss.z+108,'#fde047',true);sound('ult',1.25);sound('boom');return;
+  }
   if(f.z>6&&(f.airSlashes||0)<2){f.vz=Math.max(f.vz,120);f.airSlashes=(f.airSlashes||0)+1}
   f.kind='slash';f.chain=f.chainT>0?f.chain%3+1:1;f.chainT=.63;f.atk=f.atkMax=(cid==='aoshi'?.22:.27);f.hitDone=false;
   sound('slash',1+f.chain*.12);return;
@@ -7223,9 +8314,11 @@ function coopStepHero(f,fHeld,dt,maxX){
   f.atk-=dt;
   if(!f.hitDone&&f.atk<=f.atkMax*.55){
    f.hitDone=true;
-   const reach=f.pvpChar==='saito'?125:103;
-   pvpPushFx('slash',f.x,f.z+53,f.dir,.22,f.chain);
-   coopHitEnemies(f,13+f.chain*3,reach,f.chain===3?185:0,105,false,false);
+   const hasBat=f.weapon?.kind==='bat'&&f.weapon.uses>0;
+   const reach=(f.pvpChar==='saito'?125:103)*(hasBat?1.45:1);
+   pvpPushFx('slash',f.x,f.z+53,f.dir,.22,hasBat?3:f.chain);
+   coopHitEnemies(f,Math.round((13+f.chain*3)*(hasBat?1.55:1)),reach,(f.chain===3||hasBat)?210:0,hasBat?270:105,false,false);
+   if(hasBat){f.weapon.uses--;if(f.weapon.uses<=0){f.weapon=null;pvpPushPop('鐵棒碎裂!',f.x,f.z+78,'#cbd5e1',false);}}
   }
  }
 }
@@ -7256,13 +8349,23 @@ function coopUpdate(dt){
   // Teammate revive check!
   if(P.downed&&!P2.downed&&Math.abs(P.x-P2.x)<68){P.downed=false;P.hp=45;P.inv=1.2;pvpPushPop('救援成功!',P.x,88,'#4ade80',true);sound('ult')}
   if(P2.downed&&!P.downed&&Math.abs(P.x-P2.x)<68){P2.downed=false;P2.hp=45;P2.inv=1.2;pvpPushPop('救援成功!',P2.x,88,'#4ade80',true);sound('ult')}
-  // Pickups
+  // Pickups (all 5 LF2 items & weapons supported in Co-op!)
   for(let i=pickups.length-1;i>=0;i--){
    const pk=pickups[i];pk.t-=dt;
    for(const f of [P,P2]){
-    if(!f.downed&&Math.abs(f.x-pk.x)<48&&f.z<45){
-     if(pk.kind==='hp'){f.hp=Math.min(100,f.hp+22);pvpPushPop('+22 體',f.x,76,'#4ade80',true)}
-     else{f.ki=clamp(f.ki+30,0,100);pvpPushPop('+30% 氣',f.x,76,'#38bdf8',true)}
+    if(!f.downed&&Math.abs(f.x-pk.x)<48&&Math.abs((f.y||0)-(pk.y||0))<46&&f.z<48){
+     if(pk.kind==='hp'){f.hp=Math.min(100,f.hp+24);pvpPushPop('🍙 飯糰 +24 體',f.x,78,'#4ade80',true)}
+     else if(pk.kind==='sake'){f.guard=Math.min(100,(f.guard??100)+65);f.ki=clamp(f.ki+24,0,100);pvpPushPop('🍶 清酒 +精力/氣',f.x,78,'#38bdf8',true)}
+     else if(pk.kind==='bat'){f.weapon={kind:'bat',uses:4};pvpPushPop('🏏 裝備鐵棒（4擊）!',f.x,82,'#facc15',true)}
+     else if(pk.kind==='shuriken'){
+      const d=f.dir||1,y=f.y||0;
+      for(const vy of [-85,0,85])spawnProj({kind:'kunai',x:f.x+d*24,y:clamp(y+vy*.12,-54,48),z:48,vx:d*640,vy,dir:d,dmg:20,radius:26,max:.78,col:'#e2e8f0',pierce:true,push:120});
+      pvpPushPop('✴️ 三連手裏劍!',f.x,82,'#e2e8f0',true);sound('slash',1.5);
+     }else if(pk.kind==='bomb'){
+      const d=f.dir||1,y=f.y||0;
+      spawnProj({kind:'lf2_bomb',x:f.x+d*24,y,z:52,vx:d*340,vz:210,dir:d,dmg:38,radius:44,max:1.05,col:'#f97316',pierce:false,push:240,launch:260});
+      pvpPushPop('💣 投擲火藥彈!',f.x,82,'#fb923c',true);sound('slash',1.1);
+     }else{f.ki=clamp(f.ki+30,0,100);pvpPushPop('+30% 氣',f.x,76,'#38bdf8',true)}
      sound('guard');pickups.splice(i,1);break;
     }
    }
@@ -7272,25 +8375,100 @@ function coopUpdate(dt){
   for(const e of enemies){
    if(e.dead){e.fall+=dt;continue}
    e.hit=Math.max(0,e.hit-dt);e.cd=Math.max(0,e.cd-dt);if(e.broken>0){e.broken-=dt;continue}
-   e.x=clamp(e.x+e.knock*dt,32,worldW-32);e.knock*=Math.pow(.04,dt);
+   e.x=clamp(e.x+e.knock*dt,32,worldW-32);
+   if(Math.abs(e.knock)>155){
+    for(const o of enemies){
+     if(o===e||o.dead||o.hit>.12)continue;
+     if(Math.abs(o.x-e.x)<36&&Math.abs((o.y||0)-(e.y||0))<34&&Math.abs(o.z-e.z)<52){
+      o.hp=Math.max(0,o.hp-14);o.hit=.32;o.knock=Math.sign(e.knock)*210;o.vz=190;o.z=Math.max(1,o.z);
+      if(o.hp<=0){o.dead=true;o.fall=.01;score+=90;}
+      pvpPushPop('保齡球連鎖! -14',o.x,o.z+84,'#facc15',false);sound('hit',1.25);break;
+     }
+    }
+   }
+   e.knock*=Math.pow(.04,dt);
    if(e.z>0||e.vz>0){e.z+=e.vz*dt-450*dt*dt;e.vz-=900*dt;if(e.z<=0){e.z=e.vz=0}}
    if(e.hit>0)continue;
    const alive=[P,P2].filter(f=>!f.downed);
    if(!alive.length)continue;
-   const tgt=alive.length===1?alive[0]:(Math.abs(P.x-e.x)<=Math.abs(P2.x-e.x)?P:P2);
+   if(!e.aiRole)assignEnemyAI(e);
+   if((e.aiRetreatT||0)>0)e.aiRetreatT=Math.max(0,e.aiRetreatT-dt);
+   e.aiRepathT=(e.aiRepathT||1.5)-dt;
+   if(e.aiRepathT<=0&&!e.isBoss){e.aiRepathT=1.6+Math.random()*2.2;if(Math.random()<.45)e.aiSide=-e.aiSide;e.aiLaneOff=(Math.random()<.5?-1:1)*(18+Math.random()*28);}
+   // Split aggro across both alive players instead of everyone dogpiling 1P!
+   const tgt=alive.length===1?alive[0]:((e.id%2===0&&Math.abs(P2.x-e.x)<Math.abs(P.x-e.x)+140)?P2:(Math.abs(P.x-e.x)<=Math.abs(P2.x-e.x)?P:P2));
    const dx=tgt.x-e.x,dy=(tgt.y||0)-(e.y||0),dist=Math.abs(dx);
    e.dir=Math.sign(dx)||e.dir;
-   if(Math.abs(dy)>8&&e.wind<=0)e.y=clamp((e.y||0)+Math.sign(dy)*(e.isBoss?88:66)*dt,-54,48);
    if(e.wind>0){
     e.wind-=dt;
     if(e.wind<=0){
-     e.cd=e.isBoss?.95:1.35;
-     if(dist<(e.isBoss?112:86)&&tgt.z<62)coopDamageHero(tgt,tgt===P2?pvpGuestHeld:held,e.isBoss?(e.awakened?18:13):8);
+     if(e.type==='captain'){
+      const act=e.capAtk||'dash';
+      e.capCycle=((e.capCycle||0)+1)%3;
+      if(act==='wave'){
+       spawnProj({kind:'captain_wave',fromEnemy:true,x:e.x+e.dir*32,y:e.y||0,z:44,vx:e.dir*440,vy:0,dir:e.dir,dmg:13,radius:34,max:1.4,col:'#ef4444',pierce:true,push:165});
+       if(pvpRole==='host'&&pvpNetSk.length<8)pvpNetSk.push([0,'cw',Math.round(e.x+e.dir*32),Math.round(e.y||0),e.dir]);
+       pvpPushFx('quake',e.x+e.dir*24,0,e.dir,.36,.95);sound('ult',1.1);e.cd=1.35;continue;
+      }
+      if(act==='spin'){
+       pvpPushFx('quake',e.x,0,e.dir,.45,1.2);sound('boom');
+       for(const h of alive){if(Math.abs(h.x-e.x)<112&&Math.abs((h.y||0)-(e.y||0))<48&&h.z<62)coopDamageHero(h,h===P2?pvpGuestHeld:held,14);}
+       e.cd=1.45;continue;
+      }
+      e.x=clamp(e.x+e.dir*92,32,worldW-32);pvpPushFx('trail',e.x,32,e.dir,.26);pvpPushFx('slash',e.x+e.dir*24,48,e.dir,.28,3);sound('slash',1.35);
+      if(Math.abs(tgt.x-e.x)<108&&Math.abs(dy)<42&&tgt.z<58)coopDamageHero(tgt,tgt===P2?pvpGuestHeld:held,13);
+      e.cd=1.15;continue;
+     }
+     if(e.type==='archer'){
+      spawnProj({kind:'enemy_arrow',fromEnemy:true,x:e.x+e.dir*24,y:e.y||0,z:48,vx:e.dir*540,vy:0,dir:e.dir,dmg:10,radius:22,max:1.5,col:'#ef4444',pierce:false,push:110});
+      if(pvpRole==='host'&&pvpNetSk.length<8)pvpNetSk.push([0,'ea',Math.round(e.x+e.dir*24),Math.round(e.y||0),e.dir]);
+      sound('slash',1.55);e.cd=1.8;e.aiRetreatT=.55;continue;
+     }
+     if(e.type==='bomber'){
+      const vx=clamp((tgt.x-e.x)*1.05,-280,280),vy=clamp(dy*1.05,-90,90);
+      spawnProj({kind:'enemy_bomb',fromEnemy:true,x:e.x+e.dir*18,y:e.y||0,z:54,vx,vy,vz:320,dir:e.dir,dmg:15,radius:72,max:1.3,col:'#f97316',pierce:false});
+      if(pvpRole==='host'&&pvpNetSk.length<8)pvpNetSk.push([0,'eb',Math.round(e.x+e.dir*18),Math.round(e.y||0),Math.round(vx),Math.round(vy),e.dir]);
+      sound('slash',1.1);e.cd=2.3;e.aiRetreatT=.7;continue;
+     }
+     if(e.type==='spearman'){e.x=clamp(e.x+e.dir*62,32,worldW-32);pvpPushFx('trail',e.x,24,e.dir,.22);}
+     e.cd=e.isBoss?.95:(e.aiRole==='skirmisher'?1.35:1.15);
+     const cReach=e.isBoss?112:(e.type==='spearman'?118:84);
+     if(Math.abs(tgt.x-e.x)<cReach&&Math.abs(dy)<38&&tgt.z<62)coopDamageHero(tgt,tgt===P2?pvpGuestHeld:held,e.isBoss?(e.awakened?18:13):(e.type==='spearman'?11:8));
+     if(!e.isBoss&&(e.aiRole==='skirmisher'||(e.aiRole==='flanker'&&Math.random()<.45))){e.aiRetreatT=.65+Math.random()*.45;e.aiSide=-e.aiSide;}
     }
-   }else if(dist>(e.isBoss?88:68)){
-    e.x=clamp(e.x+e.dir*(e.isBoss?(e.awakened?185:145):105)*dt,32,worldW-32);e.walk+=dt*9;
    }else{
-    e.walk=0;if(e.cd<=0)e.wind=e.isBoss?.38:.46;
+    let sepX=0,sepY=0;
+    for(const o of enemies){
+     if(o===e||o.dead)continue;
+     const ox=e.x-o.x,oy=(e.y||0)-(o.y||0);
+     if(Math.abs(ox)<54&&Math.abs(oy)<30){sepX+=(ox>=0?1:-1)*(54-Math.abs(ox))*1.5;sepY+=(oy>=0?1:-1)*(30-Math.abs(oy))*1.4;}
+    }
+    const spd=(e.isBoss?(e.awakened?185:145):104*(e.aiSpdMul||1))*(e.aiRole==='rusher'?1.15:e.aiRole==='flanker'?1.1:1);
+    if(!e.isBoss&&(e.aiRetreatT||0)>0){
+     const away=-Math.sign(dx)||e.aiSide||1;
+     e.x=clamp(e.x+(away*spd*.9+sepX*.5)*dt,32,worldW-32);
+     const ty=clamp((tgt.y||0)+(e.aiLaneOff||24),-52,46);
+     e.y=clamp((e.y||0)+(Math.sign(ty-(e.y||0))*62+sepY*.6)*dt,-54,48);
+     e.walk+=dt*8.5;
+    }else{
+     let side=e.aiRole==='flanker'?-tgt.dir:(e.aiSide||1);
+     const desiredDist=e.isBoss?78:(e.aiRole==='archer'?255:e.aiRole==='bomber'?195:e.aiRole==='spearman'?(e.cd>0?135:108):e.aiRole==='guard'?(e.cd>0?130:64):e.aiRole==='skirmisher'?(e.cd>0?120:64):62);
+     const targetX=e.isBoss?(tgt.x-Math.sign(dx)*74):clamp(tgt.x+side*desiredDist,32,worldW-32);
+     const weaveY=!e.isBoss&&e.aiRole==='skirmisher'?Math.sin(time*2.6+(e.aiPhase||0))*28:(!e.isBoss&&e.aiRole==='flanker'&&Math.abs(e.x-targetX)>70?(e.aiLaneOff||28):0);
+     const targetY=clamp((tgt.y||0)+(!e.isBoss&&e.cd>0?(e.aiLaneOff||0)*.7:0)+weaveY,-52,46);
+     const dxT=targetX-e.x,dyT=targetY-(e.y||0);
+     if(Math.abs(dxT)>12||Math.abs(sepX)>10){e.x=clamp(e.x+(clamp(dxT*2.2,-spd,spd)+sepX*.65)*dt,32,worldW-32);e.walk+=dt*9;}else e.walk=0;
+     if(Math.abs(dyT)>6||Math.abs(sepY)>8){e.y=clamp((e.y||0)+(clamp(dyT*2.2,-76,76)+sepY*.6)*dt,-54,48);}
+     const cAtkR=e.isBoss?92:(e.type==='archer'?330:e.type==='bomber'?275:e.type==='spearman'?122:74);
+     const cMinR=e.type==='archer'?110:e.type==='bomber'?85:0;
+     if(e.type==='archer'&&dist<135&&e.cd>0)e.aiRetreatT=.55;
+     if(e.type==='captain'&&e.cd<=0&&Math.abs(dy)<38){
+      const cyc=(e.capCycle||0)%3;
+      if(dist<95&&cyc===2){e.capAtk='spin';e.wind=.58;}
+      else if(dist>135&&dist<310&&cyc===1){e.capAtk='wave';e.wind=.62;}
+      else if(dist<145){e.capAtk=cyc===2?'spin':'dash';e.wind=.54;}
+     }else if(dist<cAtkR&&dist>=cMinR&&Math.abs(dy)<34&&e.cd<=0)e.wind=e.isBoss?.38:(e.type==='archer'?.68:e.type==='bomber'?.72:e.type==='spearman'?.56:.46);
+    }
    }
   }
   enemies=enemies.filter(e=>e.fall<.48);
@@ -7324,8 +8502,9 @@ function coopUpdate(dt){
   if(pvpSyncT>=.033&&pvpConn?.open){
    pvpSyncT=0;
    const pf=f=>[Math.round(f.x),Math.round(f.z),f.dir,Math.round(f.hp),Math.round(f.ki),Math.round(f.guard),+(f.stun.toFixed(2)),+(f.atk.toFixed(2)),f.chain,f.awakened?1:0,+(f.walk.toFixed(1)),f.downed?1:0,f.cool,Math.round(f.y||0),+((f.inv||0).toFixed(2)),+((f.hurt||0).toFixed(2)),+((f.stealth||0).toFixed(2)),f.kind||'slash',+((f.atkMax||.26).toFixed(2))];
-   const pe=enemies.map((e,idx)=>[Math.round(e.x),Math.round(e.z),e.dir,Math.round(e.hp),e.max,e.isBoss?1:0,e.bossId,e.type,e.awakened?1:0,e.dead?1:0,+(e.fall.toFixed(2)),+(e.wind.toFixed(2)),+(e.walk.toFixed(1)),Math.round(e.y||0),e.id||(idx+1)]);
-   pvpConn.send({t:'cst',p1:pf(P),p2:pf(P2),en:pe,z:lf2Zone,go:lf2Go?1:0,sc:score,fx:pvpNetFx,pop:pvpNetPop,sk:pvpNetSk});
+   const pe=enemies.map((e,idx)=>[Math.round(e.x),Math.round(e.z),e.dir,Math.round(e.hp),e.max,e.isBoss?1:0,e.bossId,e.type,e.awakened?1:0,e.dead?1:0,+(e.fall.toFixed(2)),+(e.wind.toFixed(2)),+(e.walk.toFixed(1)),Math.round(e.y||0),e.id||(idx+1),+((e.broken||0).toFixed(2))]);
+   const ppk=pickups.map(k=>[Math.round(k.x),Math.round(k.y||0),k.kind,+(k.t.toFixed(1))]);
+   pvpConn.send({t:'cst',p1:pf(P),p2:pf(P2),en:pe,pk:ppk,z:lf2Zone,go:lf2Go?1:0,sc:score,fx:pvpNetFx,pop:pvpNetPop,sk:pvpNetSk});
    pvpNetFx=[];pvpNetPop=[];pvpNetSk=[];
   }
  }else{
@@ -7435,7 +8614,7 @@ function openPvpModal(){
    const c4=String(Math.floor(1000+Math.random()*9000));
    pvpRoom=c4;
    drawM('正在建立房間 '+c4+'...',c4);
-   pvpPeer=new Peer('kenshin-pvp-'+c4);
+   pvpPeer=new Peer('kenshin-pvp-'+c4);bindPeerVoice(pvpPeer);
    pvpPeer.on('open',()=>{const el=$('#pvpStat');if(el)el.textContent='房間已建立！請朋友輸入 '+c4+' 加入...'});
    pvpPeer.on('connection',conn=>{pvpBindConn(conn,'host',pickHero)});
    pvpPeer.on('error',err=>{const el=$('#pvpStat');if(el)el.textContent='建立失敗：'+(err.type||'網路錯誤')+'，請再試一次'});
@@ -7446,7 +8625,7 @@ function openPvpModal(){
    if(c4.length!==4){const el=$('#pvpStat');if(el)el.textContent='請輸入完整的 4 碼數字房號！';return}
    pvpCleanup(true);pvpRoom=c4;
    const el=$('#pvpStat');if(el)el.textContent='正在連線至房間 '+c4+'...';
-   pvpPeer=new Peer();
+   pvpPeer=new Peer();bindPeerVoice(pvpPeer);
    pvpPeer.on('open',()=>{
     const conn=pvpPeer.connect('kenshin-pvp-'+c4,{reliable:true});
     pvpBindConn(conn,'guest',pickHero);
@@ -7458,6 +8637,173 @@ function openPvpModal(){
  drawM();
 }
 $('#pvpBtn').onclick=openPvpModal;
+
+
+// ===== ONLINE CHAT, COMIC SPEECH BUBBLES & WEBRTC VOICE CHAT =====
+let chatBubbles=[];
+let localMicStream=null,pvpVoiceCall=null,voiceMuted=false;
+
+function pushChatLine(kind,text){
+ const feed=$('#chatFeed');if(!feed)return;
+ const div=document.createElement('div');
+ div.className='chat-line '+(kind==='p2'?'p2':kind==='sys'?'sys':'p1');
+ div.textContent=text;
+ feed.appendChild(div);
+ while(feed.children.length>5)feed.removeChild(feed.firstChild);
+ setTimeout(()=>{div.style.opacity='0';setTimeout(()=>{try{div.remove()}catch(_){}},420);},7500);
+}
+
+function receiveChatMessage(who,msg){
+ const label=(pvpMode||coopMode)?(who===1?'1P':'2P'):(HERO_KITS[heroChar]?.short||'你');
+ pushChatLine(who===2?'p2':'p1',label+'：'+msg);
+ chatBubbles=chatBubbles.filter(b=>b.who!==who);
+ chatBubbles.push({who,text:msg,t:4.6,max:4.6});
+ sound('guard',1.35);
+}
+
+function tickChatBubbles(dt){
+ for(let i=chatBubbles.length-1;i>=0;i--){
+  chatBubbles[i].t-=dt;
+  if(chatBubbles[i].t<=0)chatBubbles.splice(i,1);
+ }
+}
+
+function drawChatBubbles(){
+ if(!chatBubbles.length)return;
+ for(const b of chatBubbles){
+  const target=(b.who===2&&(pvpMode||coopMode)&&P2)?P2:P;
+  if(!target)continue;
+  const fade=clamp(b.t/.55,0,1);
+  ctx.save();
+  ctx.globalAlpha=fade;
+  ctx.font='700 13px system-ui,-apple-system,sans-serif';
+  const tw=Math.min(200,Math.max(46,ctx.measureText(b.text).width+18));
+  const th=26,bx=target.x,by=(target.y||0)-target.z-136;
+  ctx.fillStyle='rgba(255,255,255,.95)';
+  ctx.strokeStyle=b.who===2?'#0284c7':'#b45309';
+  ctx.lineWidth=2.2;
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(bx-tw*.5,by-th,tw,th,10);
+  else ctx.rect(bx-tw*.5,by-th,tw,th);
+  ctx.fill();ctx.stroke();
+  // Speech bubble pointer tail
+  ctx.beginPath();ctx.moveTo(bx-6,by-1);ctx.lineTo(bx,by+8);ctx.lineTo(bx+6,by-1);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#0f172a';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(b.text,bx,by-th*.5+1,tw-12);
+  ctx.restore();
+ }
+}
+
+function toggleChatBar(force){
+ const bar=$('#chatBar'),inp=$('#chatInput');
+ if(!bar||!inp)return;
+ const open=(typeof force==='boolean')?force:bar.hidden;
+ bar.hidden=!open;
+ if(open){release();setTimeout(()=>inp.focus(),20);}
+ else{inp.blur();}
+}
+
+function sendChatMessage(preset){
+ const inp=$('#chatInput');
+ const msg=String(preset!==undefined?preset:(inp?.value||'')).trim().slice(0,48);
+ if(!msg){toggleChatBar(false);return;}
+ if(inp&&preset===undefined)inp.value='';
+ const who=(pvpMode||coopMode)?(pvpRole==='guest'?2:1):1;
+ receiveChatMessage(who,msg);
+ if((pvpMode||coopMode)&&pvpConn?.open){
+  try{pvpConn.send({t:'chat',who,msg});}catch(_){}
+ }
+ toggleChatBar(false);
+}
+
+function updateVoiceBtnUI(){
+ const btn=$('#voiceBtn');if(!btn)return;
+ btn.classList.remove('voice-on','voice-muted');
+ if(!localMicStream){btn.textContent='🎙';btn.title='開啟麥克風語音對講';}
+ else if(voiceMuted){btn.textContent='🔇';btn.classList.add('voice-muted');btn.title='已靜音（點一下恢復說話）';}
+ else{btn.textContent='🎙';btn.classList.add('voice-on');btn.title='通話中（點一下靜音）';}
+}
+
+function attachVoiceCall(call){
+ if(!call)return;
+ if(pvpVoiceCall&&pvpVoiceCall!==call){try{pvpVoiceCall.close()}catch(_){}}
+ pvpVoiceCall=call;
+ call.on('stream',remoteStream=>{
+  const au=$('#voiceAudio');
+  if(au){
+   au.srcObject=remoteStream;
+   au.play().catch(()=>pushChatLine('sys','🔊 請點一下畫面以播放對方語音'));
+  }
+ });
+ call.on('close',()=>{if(pvpVoiceCall===call)pvpVoiceCall=null;});
+}
+
+function bindPeerVoice(peer){
+ if(!peer||peer._voiceBound)return;
+ peer._voiceBound=true;
+ peer.on('call',incomingCall=>{
+  if(localMicStream){
+   incomingCall.answer(localMicStream);
+  }else{
+   incomingCall.answer();
+   pushChatLine('sys','🔊 對方已開啟語音！點右上角 🎙 即可雙向通話');
+  }
+  attachVoiceCall(incomingCall);
+ });
+}
+
+async function toggleVoiceChat(){
+ if(!(pvpMode||coopMode)||!pvpPeer||!pvpConn?.open){
+  pushChatLine('sys','⚠️ 請先進入雙人連線房間再開啟語音通話');
+  return;
+ }
+ if(localMicStream){
+  voiceMuted=!voiceMuted;
+  localMicStream.getAudioTracks().forEach(t=>t.enabled=!voiceMuted);
+  updateVoiceBtnUI();
+  pushChatLine('sys',voiceMuted?'🔇 麥克風已靜音':'🎙 麥克風已恢復通話');
+  return;
+ }
+ if(!navigator.mediaDevices?.getUserMedia){
+  pushChatLine('sys','⚠️ 此瀏覽器不支援麥克風（若用 LINE 內建瀏覽器，請改用 Chrome／Safari 開啟）');
+  return;
+ }
+ try{
+  localMicStream=await navigator.mediaDevices.getUserMedia({
+   audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}
+  });
+  voiceMuted=false;
+  updateVoiceBtnUI();
+  const call=pvpPeer.call(pvpConn.peer,localMicStream);
+  attachVoiceCall(call);
+  const who=pvpRole==='guest'?'2P':'1P';
+  pushChatLine('sys','🎙 已開啟語音對講！（再點一次 🎙 可靜音）');
+  try{pvpConn.send({t:'chat',who:pvpRole==='guest'?2:1,msg:'🎙 已開啟語音通話！'});}catch(_){}
+ }catch(err){
+  pushChatLine('sys','⚠️ 麥克風權限被拒絕或裝置不可用（請點瀏覽器網址列允許麥克風）');
+ }
+}
+
+function stopVoiceChat(){
+ try{pvpVoiceCall?.close()}catch(_){}
+ pvpVoiceCall=null;
+ if(localMicStream){
+  localMicStream.getTracks().forEach(t=>t.stop());
+  localMicStream=null;
+ }
+ voiceMuted=false;
+ const au=$('#voiceAudio');if(au)au.srcObject=null;
+ updateVoiceBtnUI();
+ if($('#voiceBtn'))$('#voiceBtn').hidden=true;
+}
+
+$('#chatToggleBtn')?.addEventListener('click',()=>toggleChatBar());
+$('#chatSendBtn')?.addEventListener('click',()=>sendChatMessage());
+$('#chatCloseBtn')?.addEventListener('click',()=>toggleChatBar(false));
+$('#voiceBtn')?.addEventListener('click',()=>toggleVoiceChat());
+document.querySelectorAll('#chatQuick button').forEach(b=>{
+ b.addEventListener('click',()=>sendChatMessage(b.dataset.q));
+});
 
 syncHeroUI();resize();requestAnimationFrame(loop);
 </script>
