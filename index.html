@@ -6515,7 +6515,7 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
 
 // === 2P ONLINE ROOM-CODE PVP ENGINE (WebRTC / PeerJS) ===
 let pvpMode=false,pvpRole='',pvpPeer=null,pvpConn=null,pvpRoom='',P2=null,pvpP1Hero='kenshin',pvpP2Hero='saito';
-let pvpGuestHeld={left:false,right:false,up:false,down:false,run:false,guard:false},pvpSyncT=0,pvpGuestInT=0,pvpNetFx=[],pvpNetPop=[];
+let pvpGuestHeld={left:false,right:false,up:false,down:false,run:false,guard:false},pvpSyncT=0,pvpGuestInT=0,pvpLastIn='',pvpNetFx=[],pvpNetPop=[],pvpNetSk=[];
 
 function pvpCleanup(closeConn=true){
  pvpMode=false;P2=null;pvpGuestHeld={left:false,right:false,up:false,down:false,run:false,guard:false};
@@ -6712,15 +6712,22 @@ function pvpUpdate(dt){
    if(pvpConn?.open)pvpConn.send({t:'over',win,p1hp:P.hp,p2hp:P2.hp});
    pvpFinish(win);return;
   }
-  if(pvpSyncT>=.04&&pvpConn?.open){
+  if(pvpSyncT>=.033&&pvpConn?.open){
    pvpSyncT=0;
    const pack=f=>[Math.round(f.x),Math.round(f.z),f.dir,Math.round(f.hp),Math.round(f.ki),Math.round(f.guard),+(f.stun.toFixed(2)),+(f.atk.toFixed(2)),f.chain,f.awakened?1:0,+(f.walk.toFixed(1)),+(f.inv.toFixed(2)),+(f.hurt.toFixed(2)),f.cool];
    pvpConn.send({t:'st',p1:pack(P),p2:pack(P2),fx:pvpNetFx,pop:pvpNetPop});
    pvpNetFx=[];pvpNetPop=[];
   }
  }else{
-  if(P._tx!==undefined){P.x=lerp(P.x,P._tx,Math.min(1,dt*18));P.z=lerp(P.z,P._tz,Math.min(1,dt*18))}
-  if(P2._tx!==undefined){P2.x=lerp(P2.x,P2._tx,Math.min(1,dt*18));P2.z=lerp(P2.z,P2._tz,Math.min(1,dt*18))}
+  if(P._tx!==undefined){P.x=lerp(P.x,P._tx,Math.min(1,dt*20));P.z=lerp(P.z,P._tz,Math.min(1,dt*20))}
+  if(P2&&P2.stun<=0&&P2.hurt<=0&&!held.guard){
+   const hk=HERO_KITS[P2.pvpChar]||HERO_KITS.kenshin,mul=P2.awakened?1.18:1,mv=(held.right?1:0)-(held.left?1:0);
+   if(mv){P2.dir=mv;P2.x=clamp(P2.x+mv*hk.speed*mul*dt*(P2.atk>0?.45:1),32,worldW-32);P2.walk+=dt*12;}
+  }
+  if(P2._tx!==undefined){
+   if(Math.abs(P2._tx-P2.x)>130)P2.x=P2._tx;else P2.x=lerp(P2.x,P2._tx,Math.min(1,dt*11));
+   P2.z=lerp(P2.z,P2._tz,Math.min(1,dt*20));
+  }
  }
  const span=Math.abs(P.x-P2.x)+240;
  const tSc=Math.min(W/Math.max(460,span),H/370,3.2);
@@ -6796,11 +6803,20 @@ function pvpBindConn(conn,role,myHero){
   }else if(d.t==='cover'&&coopMode){
    coopFinish(!!d.win);
   }else if(d.t==='cst'&&coopMode&&pvpRole==='guest'){
-   const af=(f,a)=>{if(!f||!a)return;f._tx=a[0];f._tz=a[1];f.dir=a[2];f.hp=a[3];f.ki=a[4];f.guard=a[5];f.stun=a[6];f.atk=a[7];f.chain=a[8];f.awakened=!!a[9];f.walk=a[10];f.downed=!!a[11];f.cool=a[12]||{};f._ty=a[13]||0};
-   af(P,d.p1);af(P2,d.p2);lf2Zone=d.z||0;lf2Go=!!d.go;score=d.sc||0;
-   enemies=(d.en||[]).map((a,i)=>({id:i+1,index:i,x:a[0],z:a[1],dir:a[2],hp:a[3],max:a[4],isBoss:!!a[5],bossId:a[6],bossData:a[5]?waves[wave].boss:null,type:a[7],awakened:!!a[8],dead:!!a[9],fall:a[10],wind:a[11],walk:a[12],y:a[13]||0,hit:0,roll:0,pose:null,skill:null}));
+   const af=(f,a,isMe)=>{if(!f||!a)return;f._tx=a[0];f._tz=a[1];f._ty=a[13]||0;if(!isMe||!(held.left||held.right))f.dir=a[2];f.hp=a[3];f.ki=a[4];f.guard=a[5];f.stun=a[6];f.atk=a[7];f.chain=a[8];f.awakened=!!a[9];if(!isMe||!(held.left||held.right||held.up||held.down))f.walk=a[10];f.downed=!!a[11];f.cool=a[12]||{}};
+   af(P,d.p1,false);af(P2,d.p2,true);lf2Zone=d.z||0;lf2Go=!!d.go;score=d.sc||0;
+   const prevById=new Map(enemies.map(e=>[e.id,e]));
+   enemies=(d.en||[]).map((a,i)=>{
+    const eid=a[14]||(i+1),old=prevById.get(eid);
+    if(old){
+     old._tx=a[0];old._tz=a[1];old._ty=a[13]||0;old.dir=a[2];old.hp=a[3];old.max=a[4];old.isBoss=!!a[5];old.bossId=a[6];old.bossData=a[5]?waves[wave].boss:null;old.type=a[7];old.awakened=!!a[8];old.dead=!!a[9];old.fall=a[10];old.wind=a[11];old.walk=a[12];
+     return old;
+    }
+    return {id:eid,index:i,x:a[0],_tx:a[0],z:a[1],_tz:a[1],y:a[13]||0,_ty:a[13]||0,dir:a[2],hp:a[3],max:a[4],isBoss:!!a[5],bossId:a[6],bossData:a[5]?waves[wave].boss:null,type:a[7],awakened:!!a[8],dead:!!a[9],fall:a[10],wind:a[11],walk:a[12],hit:0,roll:0,pose:null,skill:null};
+   });
    if(d.fx)for(const x of d.fx)burst(x[0],x[1],x[2],x[3],x[4],x[5]);
    if(d.pop)for(const p of d.pop)addPop(p[0],p[1],p[2],p[3],!!p[4]);
+   if(d.sk)for(const [who,sl] of d.sk){const sf=who===1?P:P2;if(sf)castLf2UniqueSkill(sf,sl);}
   }else if(d.t==='in'&&(pvpMode||coopMode)&&pvpRole==='host'){
    const prevG=pvpGuestHeld.guard;
    pvpGuestHeld.left=!!d.l;pvpGuestHeld.right=!!d.r;pvpGuestHeld.up=!!d.u;pvpGuestHeld.down=!!d.dn;pvpGuestHeld.run=!!d.run;pvpGuestHeld.guard=!!d.g;
@@ -6889,7 +6905,7 @@ function coopDoAction(f,a,fHeld){
   if(!m.cd&&f.ki<100)return;
   if(m.cd){const need=LF2_STA[a]||24;if((f.guard??100)<need)return;f.guard=Math.max(0,(f.guard??100)-need);f.cool[a]=0;}else f.ki=0;
   f.atk=.34;f.atkMax=.34;f.kind=a;f.hitDone=true;f.inv=.28;f.skillGcd=m.cd?.55:0;
-  if(m.cd){castLf2UniqueSkill(f,a);return}
+  if(m.cd){castLf2UniqueSkill(f,a);if(pvpRole==='host'&&pvpNetSk.length<6)pvpNetSk.push([f===P?1:2,a]);return}
   else{
    // Non-blocking Co-op Battlefield Ultimate!
    f.inv=.65;slowMo=.16;camZoom=.075;
@@ -7015,19 +7031,42 @@ function coopUpdate(dt){
    coopFinish(false);return;
   }
   pvpSyncT+=dt;
-  if(pvpSyncT>=.045&&pvpConn?.open){
+  if(pvpSyncT>=.033&&pvpConn?.open){
    pvpSyncT=0;
    const pf=f=>[Math.round(f.x),Math.round(f.z),f.dir,Math.round(f.hp),Math.round(f.ki),Math.round(f.guard),+(f.stun.toFixed(2)),+(f.atk.toFixed(2)),f.chain,f.awakened?1:0,+(f.walk.toFixed(1)),f.downed?1:0,f.cool,Math.round(f.y||0)];
-   const pe=enemies.map(e=>[Math.round(e.x),Math.round(e.z),e.dir,Math.round(e.hp),e.max,e.isBoss?1:0,e.bossId,e.type,e.awakened?1:0,e.dead?1:0,+(e.fall.toFixed(2)),+(e.wind.toFixed(2)),+(e.walk.toFixed(1)),Math.round(e.y||0)]);
-   pvpConn.send({t:'cst',p1:pf(P),p2:pf(P2),en:pe,z:lf2Zone,go:lf2Go?1:0,sc:score,fx:pvpNetFx,pop:pvpNetPop});
-   pvpNetFx=[];pvpNetPop=[];
+   const pe=enemies.map((e,idx)=>[Math.round(e.x),Math.round(e.z),e.dir,Math.round(e.hp),e.max,e.isBoss?1:0,e.bossId,e.type,e.awakened?1:0,e.dead?1:0,+(e.fall.toFixed(2)),+(e.wind.toFixed(2)),+(e.walk.toFixed(1)),Math.round(e.y||0),e.id||(idx+1)]);
+   pvpConn.send({t:'cst',p1:pf(P),p2:pf(P2),en:pe,z:lf2Zone,go:lf2Go?1:0,sc:score,fx:pvpNetFx,pop:pvpNetPop,sk:pvpNetSk});
+   pvpNetFx=[];pvpNetPop=[];pvpNetSk=[];
   }
  }else{
-  if(P._tx!==undefined){P.x=lerp(P.x,P._tx,Math.min(1,dt*18));P.z=lerp(P.z,P._tz,Math.min(1,dt*18));if(P._ty!==undefined)P.y=lerp(P.y||0,P._ty,Math.min(1,dt*18))}
-  if(P2._tx!==undefined){P2.x=lerp(P2.x,P2._tx,Math.min(1,dt*18));P2.z=lerp(P2.z,P2._tz,Math.min(1,dt*18));if(P2._ty!==undefined)P2.y=lerp(P2.y||0,P2._ty,Math.min(1,dt*18))}
+  // Smooth 60FPS interpolation for 1P & all enemies
+  if(P._tx!==undefined){P.x=lerp(P.x,P._tx,Math.min(1,dt*20));P.z=lerp(P.z,P._tz,Math.min(1,dt*20));if(P._ty!==undefined)P.y=lerp(P.y||0,P._ty,Math.min(1,dt*20))}
+  for(const e of enemies){
+   if(e._tx!==undefined){e.x=lerp(e.x,e._tx,Math.min(1,dt*18));e.z=lerp(e.z,e._tz,Math.min(1,dt*18));if(e._ty!==undefined)e.y=lerp(e.y||0,e._ty,Math.min(1,dt*18))}
+  }
+  // 60FPS Client-Side Movement Prediction for 2P (zero input lag!) + gentle reconciliation to Host
+  if(P2&&!P2.downed&&P2.stun<=0&&!held.guard){
+   const maxX=lf2Go?worldW-32:(LF2_BOUNDS[lf2Zone]-40);
+   const hk=HERO_KITS[P2.pvpChar]||HERO_KITS.kenshin,mul=P2.awakened?1.18:1,rMul=joyRun?1.48:1;
+   const mv=(held.right?1:0)-(held.left?1:0),my=(held.down?1:0)-(held.up?1:0);
+   if(mv||my){
+    if(mv)P2.dir=mv;
+    P2.x=clamp(P2.x+mv*hk.speed*mul*rMul*dt*(P2.atk>0?.48:1),32,maxX);
+    P2.y=clamp((P2.y||0)+my*hk.speed*.56*mul*rMul*dt,-54,48);
+    P2.walk+=dt*12*rMul;
+   }
+  }
+  if(P2._tx!==undefined){
+   const dx=P2._tx-P2.x,dy=(P2._ty||0)-(P2.y||0);
+   if(Math.abs(dx)>130)P2.x=P2._tx;else P2.x=lerp(P2.x,P2._tx,Math.min(1,dt*11));
+   if(Math.abs(dy)>50)P2.y=P2._ty||0;else P2.y=lerp(P2.y||0,P2._ty||0,Math.min(1,dt*11));
+   P2.z=lerp(P2.z,P2._tz,Math.min(1,dt*20));
+  }
+  // Smart Guest input sync (immediate on change + 50ms heartbeat only while active)
   pvpGuestInT+=dt;
-  if(pvpGuestInT>=.06&&pvpConn?.open){
-   pvpGuestInT=0;
+  const sig=(held.left?1:0)+''+(held.right?1:0)+''+(held.up?1:0)+''+(held.down?1:0)+''+(joyRun?1:0)+''+(held.guard?1:0);
+  if(pvpConn?.open&&(sig!==pvpLastIn||(sig!=='000000'&&pvpGuestInT>=.05))){
+   pvpGuestInT=0;pvpLastIn=sig;
    pvpConn.send({t:'in',l:held.left?1:0,r:held.right?1:0,u:held.up?1:0,dn:held.down?1:0,run:joyRun?1:0,g:held.guard?1:0,act:''});
   }
  }
