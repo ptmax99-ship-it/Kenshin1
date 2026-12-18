@@ -2324,29 +2324,31 @@ function drawEnemyStatuses(o){
  ctx.restore();
 }
 let slashTapT=-9,slashSwipeUsed=false;
+function activeMe(){return ((coopMode||pvpMode)&&pvpRole==='guest'&&P2)?P2:P}
 function canLf2Art(art){
  if(practice)return true;
- const need=LF2_STA[art]||24;
- if((P?.guard??100)>=need)return true;
- addPop('體力不足!',P.x,P.z+84,'#38bdf8',false);
+ const me=activeMe(),need=LF2_STA[art]||24;
+ if((me?.guard??100)>=need)return true;
+ if(me)addPop('體力不足!',me.x,me.z+84,'#38bdf8',false);
  return false;
 }
 function resolveLf2Act(a){
+ const me=activeMe();
  if(a==='lf2_ult'){
   if(Math.abs(joyX)>.35||held.left||held.right)return 'sky';
   if(joyY>.35||held.down)return 'ult';
-  if(P&&(practice||P.ki>=100)){sound('step');addPop('推前=真奧義 / 推下=奧義',P.x,P.z+92,'#fde68a',false);}
+  if(me&&(practice||me.ki>=100)){sound('step');addPop('推前=真奧義 / 推下=奧義',me.x,me.z+92,'#fde68a',false);}
   return '';
  }
- if((lf2Mode||coopMode)&&a==='slash'&&P&&!dialogue&&!clash&&!cut){
+ if((lf2Mode||coopMode)&&a==='slash'&&me&&!dialogue&&!clash&&!cut){
   // Air or Push Down + Slash => Dive art (龍槌閃, 26 stamina)
-  if(P.z>10||(joyY>.62&&Math.abs(joyX)<.55)){slashTapT=-9;return canLf2Art('dive')?'dive':'slash'}
+  if(me.z>10||(joyY>.62&&Math.abs(joyX)<.55)){slashTapT=-9;return canLf2Art('dive')?'dive':'slash'}
   // Sprint Left/Right + Slash => Spin art (龍卷閃, 26 stamina)
   if(joyRun&&Math.abs(joyX)>.62){slashTapT=-9;return canLf2Art('spin')?'spin':'slash'}
   // Push Up + Slash => Upper art (龍翔閃, 26 stamina)
   if(joyY<-.68&&Math.abs(joyX)<.55){slashTapT=-9;return canLf2Art('upper')?'upper':'slash'}
   // Quick Double-Tap Slash => Dual art (雙龍閃, 18 stamina)
-  if(P.chain===1&&P.chainT>.12&&(time-slashTapT)<.48){slashTapT=-9;P.chain=0;P.chainT=0;return canLf2Art('dual')?'dual':'slash'}
+  if(me.chain===1&&me.chainT>.12&&(time-slashTapT)<.48){slashTapT=-9;me.chain=0;me.chainT=0;return canLf2Art('dual')?'dual':'slash'}
   slashTapT=time;
  }
  return a;
@@ -2356,12 +2358,12 @@ function action(a){
  if(!a||mode!=='play')return;
  if(pvpMode){
   if(pvpRole==='host')pvpDoAction(P,P2,a,held);
-  else if(pvpConn?.open)pvpConn.send({t:'in',l:held.left?1:0,r:held.right?1:0,g:held.guard?1:0,act:a});
+  else if(pvpConn?.open)pvpConn.send({t:'in',l:held.left?1:0,r:held.right?1:0,u:held.up?1:0,dn:held.down?1:0,run:joyRun?1:0,g:held.guard?1:0,act:a});
   return;
  }
  if(coopMode){
   if(pvpRole==='host')coopDoAction(P,a,held);
-  else if(pvpConn?.open)pvpConn.send({t:'in',l:held.left?1:0,r:held.right?1:0,g:held.guard?1:0,act:a});
+  else if(pvpConn?.open)pvpConn.send({t:'in',l:held.left?1:0,r:held.right?1:0,u:held.up?1:0,dn:held.down?1:0,run:joyRun?1:0,g:held.guard?1:0,act:a});
   return;
  }
  if(dialogue){if(['slash','jump','dash'].includes(a)||moves[a])advanceDialogue();return}
@@ -6265,6 +6267,13 @@ function render(){
    if(P2.awakened)drawAwakeAura(P2,P2.pvpChar,'back');
    ctx.save();if(P2.inv>0)ctx.globalAlpha=(Math.floor(time*24)%2===0)?.48:.9;fighter(P2,false);ctx.restore();
    if(P2.awakened)drawAwakeAura(P2,P2.pvpChar,'front');
+   ctx.save();ctx.font='900 12px sans-serif';ctx.textAlign='center';
+   const p2y=(P2.y||0)-P2.z-108,p1y=(P.y||0)-P.z-108;
+   ctx.fillStyle='#0c4a6e';ctx.strokeStyle='#38bdf8';ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect?.(P2.x-16,p2y-11,32,15,5);ctx.fill();ctx.stroke();
+   ctx.fillStyle='#e0f2fe';ctx.fillText(pvpRole==='guest'?'2P 你':'2P',P2.x,p2y+1);
+   ctx.fillStyle='#78350f';ctx.strokeStyle='#facc15';ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect?.(P.x-16,p1y-11,32,15,5);ctx.fill();ctx.stroke();
+   ctx.fillStyle='#fef08a';ctx.fillText(pvpRole==='host'?'1P 你':'1P',P.x,p1y+1);
+   ctx.restore();
    if(P2.stun>0){
     ctx.save();ctx.fillStyle='#facc15';ctx.strokeStyle='#111';ctx.lineWidth=1.4;
     for(let i=0;i<3;i++){const ang=time*7+i*Math.PI*2/3;ctx.beginPath();ctx.arc(P2.x+Math.cos(ang)*16,-P2.z-96+Math.sin(ang)*5,3.4,0,Math.PI*2);ctx.fill();ctx.stroke()}
@@ -6343,10 +6352,11 @@ const am={ArrowUp:'jump',KeyW:'jump',Space:'slash',KeyJ:'slash',ShiftLeft:'dash'
 const pressed=new Set(),fingers=new Map();
 function syncHolds(){
  const prevGuard=held.guard;
- for(const b of document.querySelectorAll('[data-hold]')){
-  const k=b.dataset.hold;
+ for(const k of ['left','right','up','down','guard']){
   held[k]=[...pressed].some(code=>km[code]===k||((lf2Mode||coopMode)&&k==='up'&&(code==='KeyW'||code==='ArrowUp')))||[...fingers.values()].includes(k);
-  b.classList.toggle('held',held[k])
+ }
+ for(const b of document.querySelectorAll('[data-hold]')){
+  b.classList.toggle('held',!!held[b.dataset.hold]);
  }
  if(held.guard&&!prevGuard){guardPressTime=time;if((pvpMode||coopMode)&&pvpRole==='host'&&P)P.guardPress=time}
  if(joyPid===null){
@@ -6483,17 +6493,33 @@ window.addEventListener('keydown',e=>{
  }
 });
 window.addEventListener('keyup',e=>{
- if(am[e.code]==='slash'&&slashHeld){slashHeld=false;if(P?.chargeT>=.42)releaseChargeSlash();else if(P){P.chargeT=0;P.chargeFull=false;}}if(km[e.code]){pressed.delete(e.code);syncHolds()}});
+ if(am[e.code]==='slash'&&slashHeld){slashHeld=false;if(P?.chargeT>=.42)releaseChargeSlash();else if(P){P.chargeT=0;P.chargeFull=false;}}
+ if(km[e.code]||((lf2Mode||coopMode)&&(e.code==='KeyW'||e.code==='ArrowUp'))){pressed.delete(e.code);syncHolds()}
+});
 window.addEventListener('blur',release);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')pause();last=0});
+let hostBgTimer=0;
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&mode==='play'){
+  if(coopMode||pvpMode){
+   // Keep online multiplayer Host running in background so 2P can still move (essential when testing 2 windows on 1 device!)
+   if(pvpRole==='host'&&!hostBgTimer){
+    hostBgTimer=setInterval(()=>{if(mode==='play'&&(coopMode||pvpMode)&&pvpRole==='host'){time+=.05;if(coopMode)coopUpdate(.05);else if(pvpMode)pvpUpdate(.05);}},50);
+   }
+  }else pause();
+ }else{
+  if(hostBgTimer){clearInterval(hostBgTimer);hostBgTimer=0;}
+ }
+ last=0;
+});
 document.addEventListener('contextmenu',e=>e.preventDefault());
 
 // === 2P ONLINE ROOM-CODE PVP ENGINE (WebRTC / PeerJS) ===
 let pvpMode=false,pvpRole='',pvpPeer=null,pvpConn=null,pvpRoom='',P2=null,pvpP1Hero='kenshin',pvpP2Hero='saito';
-let pvpGuestHeld={left:false,right:false,guard:false},pvpSyncT=0,pvpNetFx=[],pvpNetPop=[];
+let pvpGuestHeld={left:false,right:false,up:false,down:false,run:false,guard:false},pvpSyncT=0,pvpGuestInT=0,pvpNetFx=[],pvpNetPop=[];
 
 function pvpCleanup(closeConn=true){
- pvpMode=false;P2=null;pvpGuestHeld={left:false,right:false,guard:false};
+ pvpMode=false;P2=null;pvpGuestHeld={left:false,right:false,up:false,down:false,run:false,guard:false};
+ if(typeof hostBgTimer!=='undefined'&&hostBgTimer){clearInterval(hostBgTimer);hostBgTimer=0;}
  if(closeConn){
   try{pvpConn?.close()}catch(_){}
   try{pvpPeer?.destroy()}catch(_){}
@@ -6770,7 +6796,7 @@ function pvpBindConn(conn,role,myHero){
   }else if(d.t==='cover'&&coopMode){
    coopFinish(!!d.win);
   }else if(d.t==='cst'&&coopMode&&pvpRole==='guest'){
-   const af=(f,a)=>{if(!f||!a)return;f._tx=a[0];f._tz=a[1];f.dir=a[2];f.hp=a[3];f.ki=a[4];f.guard=a[5];f.stun=a[6];f.atk=a[7];f.chain=a[8];f.awakened=!!a[9];f.walk=a[10];f.downed=!!a[11];f.cool=a[12]||{};f.y=a[13]||0};
+   const af=(f,a)=>{if(!f||!a)return;f._tx=a[0];f._tz=a[1];f.dir=a[2];f.hp=a[3];f.ki=a[4];f.guard=a[5];f.stun=a[6];f.atk=a[7];f.chain=a[8];f.awakened=!!a[9];f.walk=a[10];f.downed=!!a[11];f.cool=a[12]||{};f._ty=a[13]||0};
    af(P,d.p1);af(P2,d.p2);lf2Zone=d.z||0;lf2Go=!!d.go;score=d.sc||0;
    enemies=(d.en||[]).map((a,i)=>({id:i+1,index:i,x:a[0],z:a[1],dir:a[2],hp:a[3],max:a[4],isBoss:!!a[5],bossId:a[6],bossData:a[5]?waves[wave].boss:null,type:a[7],awakened:!!a[8],dead:!!a[9],fall:a[10],wind:a[11],walk:a[12],y:a[13]||0,hit:0,roll:0,pose:null,skill:null}));
    if(d.fx)for(const x of d.fx)burst(x[0],x[1],x[2],x[3],x[4],x[5]);
@@ -6789,7 +6815,7 @@ function pvpBindConn(conn,role,myHero){
    pvpFinish(d.win);
   }
  });
- conn.on('close',()=>{if(pvpMode){pvpCleanup(true);menu('連線中斷','對手已離開房間，可重新開房對戰。',false)}});
+ conn.on('close',()=>{if(pvpMode||coopMode){coopMode=false;lf2Mode=false;pvpCleanup(true);menu('連線中斷','隊友／對手已離開房間，可重新開房。',false)}});
 }
 let pvpWantCoop=false;
 function startCoopStage(role,h1,h2,wIdx=0){
@@ -6997,8 +7023,13 @@ function coopUpdate(dt){
    pvpNetFx=[];pvpNetPop=[];
   }
  }else{
-  if(P._tx!==undefined){P.x=lerp(P.x,P._tx,Math.min(1,dt*18));P.z=lerp(P.z,P._tz,Math.min(1,dt*18))}
-  if(P2._tx!==undefined){P2.x=lerp(P2.x,P2._tx,Math.min(1,dt*18));P2.z=lerp(P2.z,P2._tz,Math.min(1,dt*18))}
+  if(P._tx!==undefined){P.x=lerp(P.x,P._tx,Math.min(1,dt*18));P.z=lerp(P.z,P._tz,Math.min(1,dt*18));if(P._ty!==undefined)P.y=lerp(P.y||0,P._ty,Math.min(1,dt*18))}
+  if(P2._tx!==undefined){P2.x=lerp(P2.x,P2._tx,Math.min(1,dt*18));P2.z=lerp(P2.z,P2._tz,Math.min(1,dt*18));if(P2._ty!==undefined)P2.y=lerp(P2.y||0,P2._ty,Math.min(1,dt*18))}
+  pvpGuestInT+=dt;
+  if(pvpGuestInT>=.06&&pvpConn?.open){
+   pvpGuestInT=0;
+   pvpConn.send({t:'in',l:held.left?1:0,r:held.right?1:0,u:held.up?1:0,dn:held.down?1:0,run:joyRun?1:0,g:held.guard?1:0,act:''});
+  }
  }
  const cx=(P.downed?P2.x:P2.downed?P.x:(P.x+P2.x)*.5);
  const cSpan=(P.downed||P2.downed)?480:(Math.abs(P.x-P2.x)+260);
